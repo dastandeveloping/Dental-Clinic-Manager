@@ -20,7 +20,7 @@ jobs:
 
       - name: Extract Android project
         run: |
-          unzip -q DentalClinicManager-New-Repository.zip -d /tmp/dcm
+          unzip -q DentalClinicManager-Updated.zip -d /tmp/dcm
           cp -R /tmp/dcm/DentalClinicManager/. .
 
       - name: Set up Java 17
