@@ -35,10 +35,55 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Apply release signing configuration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+
+          if "import java.io.File" not in s:
+              s = "import java.io.File\n\n" + s
+
+          signing = '''
+              signingConfigs {
+                  create("release") {
+                      storeFile = System.getenv("ANDROID_KEYSTORE_PATH")?.let { File(it) }
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("release")
+                      isMinifyEnabled = false
+                  }
+              }
+
+          '''
+
+          if 'create("release")' not in s:
+              anchor = "    buildFeatures {"
+              assert anchor in s, "Could not find buildFeatures in Gradle file"
+              s = s.replace(anchor, signing + anchor, 1)
+
+          dependency = '    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")'
+          if dependency not in s:
+              anchor = '    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")'
+              assert anchor in s, "Could not find lifecycle dependency"
+              s = s.replace(anchor, anchor + "\n" + dependency, 1)
+
+          p.write_text(s)
+          PY
+
       - name: Prepare signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
+          test -n "$KEYSTORE_BASE64"
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dental-clinic-upload.jks"
           test -s "$RUNNER_TEMP/dental-clinic-upload.jks"
 
@@ -47,7 +92,7 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build signed APK
+      - name: Build signed Release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dental-clinic-upload.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -55,9 +100,16 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease
 
+      - name: Verify APK signature
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" -type f | head -n 1)
+          test -n "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          echo "Verified signed APK: $APK"
+
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
           name: Dental-Clinic-Manager-Signed-APK
-          path: '**/build/outputs/apk/release/*.apk'
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
