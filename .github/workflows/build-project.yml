@@ -102,3 +102,4 @@ jobs:
           name: Dental-Clinic-Manager-v2.3.0-Patient-Management
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          compression-level: 0
