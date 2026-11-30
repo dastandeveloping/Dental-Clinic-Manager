@@ -1,5 +1,5 @@
 
-name: Dental Clinic Manager v2.3 Foundation Check
+name: Dental Clinic Manager v2.3 Patient Diagnostic
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
     branches:
       - version-2.3-clean-development
     paths:
-      - 'DentalClinicManager-2.2.2-Room-Migration-Fix.zip'
+      - 'DentalClinicManager-v2.3-Patient-Registration-Diagnostic.zip'
       - '.github/workflows/build-v2.3-diagnostic.yml'
 
 permissions:
@@ -21,22 +21,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract v2.2.2 source project
+      - name: Extract diagnostic source project
         shell: bash
         run: |
           set -euo pipefail
 
-          SOURCE_ZIP="DentalClinicManager-2.2.2-Room-Migration-Fix.zip"
+          SOURCE_ZIP="DentalClinicManager-v2.3-Patient-Registration-Diagnostic.zip"
           test -f "$SOURCE_ZIP"
 
           mkdir -p "$RUNNER_TEMP/dcm-source"
-          unzip -t "$SOURCE_ZIP"
           unzip -q "$SOURCE_ZIP" -d "$RUNNER_TEMP/dcm-source"
 
           PROJECT_ROOT=$(find "$RUNNER_TEMP/dcm-source" -name settings.gradle.kts -printf '%h\n' | head -n 1)
           test -n "$PROJECT_ROOT"
 
-          cp -R "$PROJECT_ROOT"/. "$GITHUB_WORKSPACE"/
+          cp -R "$PROJECT_ROOT/." "$GITHUB_WORKSPACE/"
 
       - name: Verify source files
         shell: bash
@@ -66,12 +65,12 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
+      - name: Build diagnostic debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload foundation APK
+      - name: Upload patient diagnostic APK
         uses: actions/upload-artifact@v4
         with:
-          name: Dental-Clinic-Manager-v2.2.2-Foundation-Test
+          name: Dental-Clinic-Manager-v2.3-Patient-Diagnostic
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
