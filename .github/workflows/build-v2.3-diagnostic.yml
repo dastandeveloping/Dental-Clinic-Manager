@@ -25,17 +25,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           SOURCE_ZIP="DentalClinicManager-2.2.2-Room-Migration-Fix.zip"
           test -f "$SOURCE_ZIP"
+
           mkdir -p "$RUNNER_TEMP/dcm-source"
           unzip -t "$SOURCE_ZIP"
           unzip -q "$SOURCE_ZIP" -d "$RUNNER_TEMP/dcm-source"
+
           PROJECT_ROOT=$(find "$RUNNER_TEMP/dcm-source" -name settings.gradle.kts -printf '%h\n' | head -n 1)
           test -n "$PROJECT_ROOT"
+
           cp -R "$PROJECT_ROOT"/. "$GITHUB_WORKSPACE"/
 
       - name: Verify source files
+        shell: bash
         run: |
+          set -euo pipefail
           test -s settings.gradle.kts
           test -s app/build.gradle.kts
           test -s app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt
@@ -49,6 +55,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
