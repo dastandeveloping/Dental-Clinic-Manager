@@ -1,7 +1,9 @@
 name: Apply Patient Editing Update
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - version-2.3-appointments-development
 
 permissions:
   contents: write
