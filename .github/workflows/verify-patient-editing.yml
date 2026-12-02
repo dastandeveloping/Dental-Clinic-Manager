@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - version-2.3-appointments-development
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,30 +14,39 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout appointments branch
+      - name: Checkout branch
         uses: actions/checkout@v4
         with:
           ref: version-2.3-appointments-development
 
-      - name: Find source files
+      - name: Locate source files
         run: |
           set -e
           mkdir -p patient-source
 
           find . -type f -name MainActivity.kt \
-            -not -path './.git/*' -exec cp {} patient-source/ \;
+            -not -path './.git/*' \
+            -exec cp {} patient-source/ \;
 
           find . -type f -name ClinicDatabase.kt \
-            -not -path './.git/*' -exec cp {} patient-source/ \;
+            -not -path './.git/*' \
+            -exec cp {} patient-source/ \;
 
-          echo "=== PATIENT EDITING CHECK ==="
-
-          grep -n "EditPatientDialog" patient-source/MainActivity.kt || true
-          grep -n "updatePatientNameReferences" patient-source/ClinicDatabase.kt || true
+          echo "Checking source files..."
 
           test -s patient-source/MainActivity.kt
           test -s patient-source/ClinicDatabase.kt
 
+      - name: Check patient editing
+        run: |
+          echo "MainActivity:"
+          grep -n 'EditPatientDialog' patient-source/MainActivity.kt || true
+
+          echo "ClinicDatabase:"
+          grep -n 'updatePatientNameReferences' patient-source/ClinicDatabase.kt || true
+
+      - name: Package source files
+        run: |
           cd patient-source
           zip ../Patient-Source-Files.zip *.kt
 
@@ -47,4 +57,3 @@ jobs:
           path: |
             patient-source/*.kt
             Patient-Source-Files.zip
-          retention-days: 30
