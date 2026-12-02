@@ -307,12 +307,17 @@ jobs:
           base64 --decode /tmp/patient-update.b64 > /tmp/patient-update.zip
           unzip -o /tmp/patient-update.zip -d .
           git diff --check
-          if git diff --quiet; then
-            echo "No source changes to apply."
-            exit 0
+
+          git add app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt
+          git add app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt
+
+          if git diff --cached --quiet; then
+          echo "No source changes to apply."
+          exit 0
           fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt
+
           git commit -m "Add patient editing"
           git push origin HEAD:version-2.3-appointments-development
