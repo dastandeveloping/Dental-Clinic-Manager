@@ -28,15 +28,48 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Locate and extract Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SOURCE_ZIP="DentalClinicManager-v2.3.1-Upgrade-Source.zip"
+
+          test -f "$SOURCE_ZIP"
+          mkdir -p /tmp/dental-project
+          unzip -q "$SOURCE_ZIP" -d /tmp/dental-project
+
+          PROJECT_ROOT=$(find /tmp/dental-project -type f \
+            -name settings.gradle.kts -printf '%h\n' | head -n 1)
+
+          test -n "$PROJECT_ROOT"
+          test -f "$PROJECT_ROOT/app/build.gradle.kts"
+
+          echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
+
+      - name: Apply patient editing updates
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TARGET="$PROJECT_ROOT/app/src/main/java/com/dastan/dentalclinicmanager"
+
+          mkdir -p "$TARGET"
+
+          cp app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt "$TARGET/"
+          cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt "$TARGET/"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
+        working-directory: ${{ env.PROJECT_ROOT }}
         run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Dental-Clinic-Manager-Patient-Editing-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_ROOT }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
           retention-days: 30
