@@ -1,5 +1,5 @@
 
-name: Build Latest Dental Clinic Manager APK
+name: Build Integrated Dental Clinic Manager APK
 
 on:
   push:
@@ -12,43 +12,42 @@ permissions:
 
 jobs:
   build:
-    name: Build Updated Signed APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout latest repository source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify updated Android source
+      - name: Find and extract Step 5 source ZIP
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Checking repository root..."
+          ZIP_NAME="DentalClinicManager-v2.3.2-Integrated-Root-Source-Step5.zip"
 
-          if [ ! -f settings.gradle.kts ]; then
-            echo "ERROR: settings.gradle.kts is missing from repository root."
-            echo "The updated Android project must be applied to the repository root first."
+          ZIP_PATH="$(find . -type f -name "$ZIP_NAME" \
+            -not -path './.git/*' -print -quit)"
+
+          if [ -z "$ZIP_PATH" ]; then
+            echo "ERROR: Step 5 source ZIP not found."
             exit 1
           fi
 
-          if [ ! -f app/build.gradle.kts ]; then
-            echo "ERROR: app/build.gradle.kts is missing."
-            exit 1
-          fi
+          mkdir -p "$RUNNER_TEMP/dental-project"
 
-          if [ ! -f app/src/main/AndroidManifest.xml ]; then
-            echo "ERROR: AndroidManifest.xml is missing."
-            exit 1
-          fi
+          unzip -q "$ZIP_PATH" -d "$RUNNER_TEMP/dental-project"
 
-          if [ ! -d app/src/main/java ]; then
-            echo "ERROR: Android source directory is missing."
-            exit 1
-          fi
+          PROJECT="$RUNNER_TEMP/dental-project"
 
-          echo "Android source files found."
-          echo "Building directly from repository source."
+          test -f "$PROJECT/settings.gradle.kts"
+          test -f "$PROJECT/build.gradle.kts"
+          test -f "$PROJECT/app/build.gradle.kts"
+          test -f "$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          test -f "$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
+
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+
+          echo "Step 5 project extracted successfully."
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -56,61 +55,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK tools
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools,platforms;android-35,build-tools;35.0.0'
+
+      - name: Prepare project
         shell: bash
         run: |
           set -euo pipefail
 
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          cp -a "$PROJECT/." "$GITHUB_WORKSPACE/"
 
-          if [ ! -d "$SDK" ]; then
-            echo "ERROR: Android SDK directory not found."
-            exit 1
-          fi
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
 
-          SDKMANAGER="$(find "$SDK" -type f -name sdkmanager -print -quit)"
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager was not found."
-            exit 1
-          fi
-
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-
-      - name: Accept Android SDK licenses
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | "$SDKMANAGER" --licenses || true
-
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          echo "Project files are ready."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Check Gradle project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew --version
-          else
-            gradle --version
-          fi
 
       - name: Prepare signing key
         env:
@@ -127,10 +92,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode \
             > "$RUNNER_TEMP/dental-clinic-upload.jks"
 
-          if [ ! -s "$RUNNER_TEMP/dental-clinic-upload.jks" ]; then
-            echo "ERROR: Signing key could not be prepared."
-            exit 1
-          fi
+          test -s "$RUNNER_TEMP/dental-clinic-upload.jks"
 
       - name: Build signed release APK
         env:
@@ -138,51 +100,27 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        shell: bash
         run: |
-          set -euo pipefail
+          gradle --no-daemon clean assembleRelease
 
-          if [ -f gradlew ]; then
-            ./gradlew --no-daemon clean assembleRelease
-          else
-            gradle --no-daemon clean assembleRelease
-          fi
-
-      - name: Verify APK exists
+      - name: Verify APK
         shell: bash
         run: |
           set -euo pipefail
 
           APK="app/build/outputs/apk/release/app-release.apk"
 
-          if [ ! -s "$APK" ]; then
-            echo "ERROR: Release APK was not generated."
-            find app/build/outputs -type f 2>/dev/null || true
-            exit 1
-          fi
+          test -s "$APK"
 
-          echo "APK generated successfully."
-          ls -lh "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" \
+            verify --verbose "$APK"
 
-      - name: Verify APK signature
-        shell: bash
-        run: |
-          set -euo pipefail
+          echo "Signed APK verified."
 
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-
-          if [ ! -f "$APKSIGNER" ]; then
-            echo "ERROR: apksigner not found."
-            exit 1
-          fi
-
-          "$APKSIGNER" verify --verbose \
-            app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload latest signed APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Dental-Clinic-Manager-Latest-Signed-APK
+          name: Dental-Clinic-Manager-v2.3.2-Integrated-Step5-Signed
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           compression-level: 0
