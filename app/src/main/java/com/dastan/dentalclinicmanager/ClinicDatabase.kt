@@ -1,3 +1,4 @@
+
 package com.dastan.dentalclinicmanager
 
 import android.content.Context
@@ -12,6 +13,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -72,6 +75,26 @@ data class Invoice(
     @ColumnInfo(defaultValue = "1") val finalized: Boolean = true
 )
 
+/*
+ * Each invoice can contain multiple services.
+ * The invoice remains the parent record; payments continue
+ * to reference the invoice ID, not individual service rows.
+ */
+@Entity(
+    tableName = "invoice_services",
+    indices = [Index(value = ["invoiceId"])]
+)
+data class InvoiceService(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val invoiceId: Int,
+    val description: String,
+    val date: String,
+    val toothNumber: String = "",
+    val status: String = "Planned",
+    val price: String,
+    val note: String = ""
+)
+
 @Entity(tableName = "treatments")
 data class Treatment(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -106,7 +129,7 @@ interface ClinicDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addPatient(item: Patient)
 
-    @androidx.room.Update
+    @Update
     suspend fun updatePatient(item: Patient)
 
     @Query("UPDATE patients SET archived = 1 WHERE id = :itemId")
@@ -121,11 +144,12 @@ interface ClinicDao {
     @Query("UPDATE invoices SET patientName = :newName WHERE patientCode = :patientCode")
     suspend fun updateInvoicePatientName(patientCode: String, newName: String)
 
-    @androidx.room.Transaction
-    suspend fun updatePatientNameReferences(patientCode: String, oldName: String, newName: String) {
-        // Update only records with a stable patient-code link.
-        // Legacy payments/treatments without patientCode are intentionally left unchanged
-        // to avoid changing another patient's records when names are shared.
+    @Transaction
+    suspend fun updatePatientNameReferences(
+        patientCode: String,
+        oldName: String,
+        newName: String
+    ) {
         updateAppointmentPatientName(patientCode, newName)
         updateInvoicePatientName(patientCode, newName)
     }
@@ -139,6 +163,27 @@ interface ClinicDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addInvoice(item: Invoice): Long
 
+    @Update
+    suspend fun updateInvoice(item: Invoice)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addInvoiceService(item: InvoiceService): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addInvoiceServices(items: List<InvoiceService>)
+
+    @Update
+    suspend fun updateInvoiceService(item: InvoiceService)
+
+    @Query("DELETE FROM invoice_services WHERE id = :serviceId")
+    suspend fun deleteInvoiceService(serviceId: Int)
+
+    @Query("SELECT * FROM invoice_services WHERE invoiceId = :invoiceId ORDER BY id ASC")
+    fun invoiceServices(invoiceId: Int): Flow<List<InvoiceService>>
+
+    @Query("SELECT * FROM invoice_services WHERE invoiceId = :invoiceId ORDER BY id ASC")
+    suspend fun getInvoiceServices(invoiceId: Int): List<InvoiceService>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addTreatment(item: Treatment)
 
@@ -149,7 +194,11 @@ interface ClinicDao {
     suspend fun saveOdontogramEntry(item: OdontogramEntry)
 
     @Query("DELETE FROM odontogram_entries WHERE patientCode = :patientCode AND toothNumber = :toothNumber AND surface = :surface")
-    suspend fun clearOdontogramSurface(patientCode: String, toothNumber: String, surface: String)
+    suspend fun clearOdontogramSurface(
+        patientCode: String,
+        toothNumber: String,
+        surface: String
+    )
 
     @Query("SELECT * FROM odontogram_entries WHERE patientCode = :patientCode ORDER BY toothNumber, surface")
     fun odontogram(patientCode: String): Flow<List<OdontogramEntry>>
@@ -201,8 +250,17 @@ interface ClinicDao {
 }
 
 @Database(
-    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
-    version = 7,
+    entities = [
+        Patient::class,
+        Appointment::class,
+        Payment::class,
+        Invoice::class,
+        InvoiceService::class,
+        Treatment::class,
+        PatientAttachment::class,
+        OdontogramEntry::class
+    ],
+    version = 8,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -211,9 +269,16 @@ abstract class ClinicDatabase : RoomDatabase() {
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS patient_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, patientCode TEXT NOT NULL, displayName TEXT NOT NULL, uri TEXT NOT NULL, mimeType TEXT NOT NULL, addedAt INTEGER NOT NULL)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS patient_attachments (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "patientCode TEXT NOT NULL, displayName TEXT NOT NULL, " +
+                        "uri TEXT NOT NULL, mimeType TEXT NOT NULL, " +
+                        "addedAt INTEGER NOT NULL)"
+                )
             }
         }
+
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE patients ADD COLUMN dateOfBirth TEXT NOT NULL DEFAULT ''")
@@ -223,30 +288,70 @@ abstract class ClinicDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE appointments ADD COLUMN nextVisitPlan TEXT NOT NULL DEFAULT ''")
             }
         }
+
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS odontogram_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, patientCode TEXT NOT NULL, toothNumber TEXT NOT NULL, surface TEXT NOT NULL, condition TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS odontogram_entries (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "patientCode TEXT NOT NULL, toothNumber TEXT NOT NULL, " +
+                        "surface TEXT NOT NULL, condition TEXT NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL)"
+                )
             }
         }
+
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE appointments ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE appointments ADD COLUMN reminderPaid INTEGER NOT NULL DEFAULT 0")
             }
         }
+
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS invoices (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, invoiceNumber TEXT NOT NULL, patientName TEXT NOT NULL, patientCode TEXT NOT NULL, serviceDescription TEXT NOT NULL, totalAmount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'IQD', date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', finalized INTEGER NOT NULL DEFAULT 1)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS invoices (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "invoiceNumber TEXT NOT NULL, patientName TEXT NOT NULL, " +
+                        "patientCode TEXT NOT NULL, serviceDescription TEXT NOT NULL, " +
+                        "totalAmount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'IQD', " +
+                        "date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', " +
+                        "finalized INTEGER NOT NULL DEFAULT 1)"
+                )
                 db.execSQL("ALTER TABLE payments ADD COLUMN invoiceId INTEGER")
                 db.execSQL("ALTER TABLE payments ADD COLUMN receiptNumber TEXT NOT NULL DEFAULT ''")
             }
         }
+
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE patients ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
             }
         }
-        @Volatile private var INSTANCE: ClinicDatabase? = null
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS invoice_services (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "invoiceId INTEGER NOT NULL, " +
+                        "description TEXT NOT NULL, " +
+                        "date TEXT NOT NULL, " +
+                        "toothNumber TEXT NOT NULL DEFAULT '', " +
+                        "status TEXT NOT NULL DEFAULT 'Planned', " +
+                        "price TEXT NOT NULL, " +
+                        "note TEXT NOT NULL DEFAULT '')"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_invoice_services_invoiceId " +
+                        "ON invoice_services(invoiceId)"
+                )
+            }
+        }
+
+        @Volatile
+        private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
             INSTANCE ?: synchronized(this) {
@@ -254,7 +359,18 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinic_manager.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { INSTANCE = it }
+                )
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
+                    .build()
+                    .also { INSTANCE = it }
             }
     }
 }
