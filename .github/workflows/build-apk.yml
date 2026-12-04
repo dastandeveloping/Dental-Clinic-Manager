@@ -54,6 +54,27 @@ jobs:
           test -n "$MAIN_FILE"
           test -n "$DATABASE_FILE"
 
+          # Overlay the current branch Kotlin sources onto the extracted Step 5 project.
+          # The embedded ZIP can be older; the checked-out branch files are authoritative.
+          BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          BRANCH_DATABASE="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
+
+          test -s "$BRANCH_MAIN" || { echo "ERROR: branch MainActivity.kt missing"; exit 1; }
+          test -s "$BRANCH_DATABASE" || { echo "ERROR: branch ClinicDatabase.kt missing"; exit 1; }
+
+          cp "$BRANCH_MAIN" "$MAIN_FILE"
+          cp "$BRANCH_DATABASE" "$DATABASE_FILE"
+
+          # Verify the exact files that will be compiled.
+          grep -q 'padStart(3' "$MAIN_FILE"
+          grep -q 'dao.allPatientCodes().toSet()' "$MAIN_FILE"
+          grep -q 'sortedByDescending { it.id }' "$MAIN_FILE"
+          grep -q 'ORDER BY id DESC' "$DATABASE_FILE"
+          grep -q 'suspend fun allPatientCodes(): List<String>' "$DATABASE_FILE"
+
+          echo "Verified branch Kotlin files were overlaid onto Step 5 project."
+
+          echo "Verified updated patient sorting and three-digit code source."
           echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
           echo "Step 5 source ZIP extracted successfully."
 
@@ -149,7 +170,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Dental-Clinic-Manager-v2.3.2-Integrated-Step5-Signed
+          name: Dental-Clinic-Manager-v2.3-Patient-Sorting-Verified
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           compression-level: 0
