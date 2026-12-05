@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 
 private val Navy = Color(0xFF163B63)
@@ -226,6 +227,12 @@ private fun ClinicApp() {
                         "appointments" -> AppointmentPage(
                             strings, appointments,
                             onAdd = { showAppointmentDialog = true },
+                            onOpenPatient = { patientCode ->
+                                patients.firstOrNull { it.code == patientCode }?.let { patient ->
+                                    selectedPatient = patient
+                                    screen = "patientDetail"
+                                }
+                            },
                             onComplete = { scope.launch { dao.updateAppointmentStatus(it.id, "Completed") } },
                             onToggleSeen = { item -> scope.launch { dao.updateAppointmentSeen(item.id, !item.seen) } },
                             onToggleReminderPaid = { item -> scope.launch { dao.updateAppointmentReminderPaid(item.id, !item.reminderPaid) } },
@@ -255,7 +262,7 @@ private fun ClinicApp() {
                     val patientName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }
                     dao.addPatient(
                         Patient(
-                            code = generatePatientCode(patients.map { it.code }.toSet()),
+                            code = generatePatientCode(dao.allPatientCodes().toSet()),
                             name = patientName,
                             phone = phone.trim(),
                             age = calculateAge(dob),
@@ -463,7 +470,7 @@ private fun PatientPage(
             val matchesQuery = query.isBlank() || patient.name.contains(query, true) || patient.code.contains(query, true) || patient.phone.contains(query.filter { it.isDigit() || it == '+' }, true) || patient.phone2.contains(query.filter { it.isDigit() || it == '+' }, true)
             val matchesCategory = selectedCategory == "All" || patientCategories.any { it.equals(selectedCategory, true) || (selectedCategory == "Implants" && it.equals("Dental Implant", true)) }
             matchesQuery && matchesCategory
-        }
+        }.sortedByDescending { it.id }
         if (filtered.isEmpty()) EmptyMessage(if (patients.isEmpty()) strings("emptyPatients") else "No matching patients")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { patient ->
@@ -683,55 +690,237 @@ private fun ProfileSection(title: String, content: @Composable ColumnScope.() ->
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppointmentPage(
     s: (String) -> String,
     appointments: List<Appointment>,
     onAdd: () -> Unit,
+    onOpenPatient: (String) -> Unit,
     onComplete: (Appointment) -> Unit,
     onToggleSeen: (Appointment) -> Unit,
     onToggleReminderPaid: (Appointment) -> Unit,
     onDelete: (Appointment) -> Unit
 ) {
-    PageHeader(s("appointments"), s("addAppointment"), onAdd)
-    if (appointments.isEmpty()) EmptyMessage(s("emptyAppointments"))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(appointments, key = { it.id }) { appointment ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text(appointment.patientName, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("${appointment.date}  •  ${appointment.time}")
-                    Text("${s("code")}: ${appointment.patientCode}")
-                    if (appointment.reason.isNotBlank()) Text("${s("reason")}: ${appointment.reason}")
-                    Text("${s("status")}: ${statusLabel(s, appointment.status)}")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(
-                            onClick = { onToggleSeen(appointment) },
-                            label = { Text(if (appointment.seen) "● Seen" else "○ Not seen") }
-                        )
-                        AssistChip(
-                            onClick = { onToggleReminderPaid(appointment) },
-                            label = { Text(if (appointment.reminderPaid) "● Reminder: Paid" else "○ Reminder: Unpaid") },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = if (appointment.reminderPaid) Color(0xFFE4F4EA) else Color(0xFFF3F0E9),
-                                labelColor = if (appointment.reminderPaid) Color(0xFF167447) else Color(0xFF665C4E)
+    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    var selectedDate by remember { mutableStateOf(today) }
+    var search by remember { mutableStateOf("") }
+    var visibleMonth by remember {
+        mutableStateOf(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) })
+    }
+
+    val monthYear = visibleMonth.get(Calendar.YEAR)
+    val monthIndex = visibleMonth.get(Calendar.MONTH)
+    val monthTitle = remember(monthYear, monthIndex) {
+        SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(visibleMonth.time)
+    }
+    val calendarCells = remember(monthYear, monthIndex) {
+        val first = Calendar.getInstance().apply {
+            set(Calendar.YEAR, monthYear)
+            set(Calendar.MONTH, monthIndex)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val offset = first.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
+        val daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH)
+        (0 until 42).map { index ->
+            val day = index - offset + 1
+            if (day in 1..daysInMonth) {
+                String.format(Locale.US, "%04d-%02d-%02d", monthYear, monthIndex + 1, day)
+            } else null
+        }
+    }
+
+    val searchedAppointments = appointments.filter { item ->
+        search.isBlank() || item.patientName.contains(search, true) ||
+            item.patientCode.contains(search, true) || item.patientName.contains(search.trim(), true)
+    }
+    val appointmentsByDate = searchedAppointments.groupBy { it.date }
+    val selectedAppointments = appointmentsByDate[selectedDate].orEmpty()
+        .sortedWith(compareBy<Appointment> { it.time })
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PageHeader(s("appointments"), s("addAppointment"), onAdd)
+
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search patient name or code") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") }
+        )
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(monthTitle, color = Navy, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = {
+                    val next = visibleMonth.clone() as Calendar
+                    next.add(Calendar.MONTH, -1)
+                    visibleMonth = next
+                }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("‹", style = MaterialTheme.typography.titleLarge) }
+                OutlinedButton(onClick = {
+                    val next = visibleMonth.clone() as Calendar
+                    next.add(Calendar.MONTH, 1)
+                    visibleMonth = next
+                }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("›", style = MaterialTheme.typography.titleLarge) }
+                TextButton(onClick = {
+                    selectedDate = today
+                    visibleMonth = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }
+                }) { Text("Today") }
+            }
+        }
+
+        val weekdays = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+        Row(Modifier.fillMaxWidth()) {
+            weekdays.forEach { day ->
+                Text(
+                    day,
+                    modifier = Modifier.weight(1f).padding(vertical = 7.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = Navy,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        for (week in 0 until 6) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (weekday in 0 until 7) {
+                    val date = calendarCells[week * 7 + weekday]
+                    if (date == null) {
+                        Box(Modifier.weight(1f).height(88.dp))
+                    } else {
+                        val dayAppointments = appointmentsByDate[date].orEmpty().sortedBy { it.time }
+                        val isSelected = date == selectedDate
+                        val dayNumber = date.substring(8, 10).toInt()
+                        Card(
+                            modifier = Modifier.weight(1f).height(88.dp).clickable {
+                                selectedDate = date
+                            },
+                            shape = RoundedCornerShape(7.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = when {
+                                    isSelected -> Color(0xFFDDF4E8)
+                                    dayAppointments.isNotEmpty() -> Color(0xFFF0F7F2)
+                                    else -> Color.White
+                                }
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (isSelected) 2.dp else 0.5.dp,
+                                if (isSelected) Teal else Color(0xFFE3E7E3)
                             )
-                        )
-                    }
-                    Row {
-                        if (appointment.status != "Completed") {
-                            TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
+                        ) {
+                            Column(Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 4.dp)) {
+                                Text(
+                                    dayNumber.toString(),
+                                    color = if (isSelected) Navy else Color.DarkGray,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                dayAppointments.take(2).forEach { appointment ->
+                                    Text(
+                                        "● ${appointment.time}",
+                                        color = Color(0xFF247A50),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (dayAppointments.size > 2) {
+                                    Text(
+                                        "+${dayAppointments.size - 2} more",
+                                        color = Color(0xFF247A50),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
-                        var confirmDelete by remember(appointment.id) { mutableStateOf(false) }
-                        TextButton(onClick = { confirmDelete = true }) { Text(s("delete"), color = Color(0xFFB3261E)) }
-                        if (confirmDelete) {
-                            AlertDialog(
-                                onDismissRequest = { confirmDelete = false },
-                                title = { Text("Delete appointment?") },
-                                text = { Text("This appointment will be removed. Continue?") },
-                                confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text("Delete") } },
-                                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
-                            )
+                    }
+                }
+            }
+        }
+
+        val selectedLabel = remember(selectedDate) {
+            try {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDate)?.let {
+                    SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.getDefault()).format(it)
+                } ?: selectedDate
+            } catch (_: Exception) { selectedDate }
+        }
+        Text(
+            "$selectedLabel • ${selectedAppointments.size} appointments",
+            color = Navy,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
+        )
+
+        if (selectedAppointments.isEmpty()) {
+            EmptyMessage("No appointments for this date.")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                selectedAppointments.forEach { appointment ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    appointment.patientName,
+                                    color = Navy,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onOpenPatient(appointment.patientCode) }
+                                )
+                                Text(appointment.time, color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            }
+                            Text(appointment.date)
+                            Text("${s("code")}: ${appointment.patientCode}")
+                            if (appointment.reason.isNotBlank()) Text("${s("reason")}: ${appointment.reason}")
+                            if (appointment.performedToday.isNotBlank()) Text("Done: ${appointment.performedToday}")
+                            if (appointment.nextVisitPlan.isNotBlank()) Text("Next visit: ${appointment.nextVisitPlan}")
+                            Text("${s("status")}: ${statusLabel(s, appointment.status)}")
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AssistChip(onClick = { onToggleSeen(appointment) }, label = { Text(if (appointment.seen) "● Seen" else "○ Not seen") })
+                                AssistChip(
+                                    onClick = { onToggleReminderPaid(appointment) },
+                                    label = { Text(if (appointment.reminderPaid) "● Reminder: Paid" else "○ Reminder: Unpaid") },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = if (appointment.reminderPaid) Color(0xFFE4F4EA) else Color(0xFFF3F0E9),
+                                        labelColor = if (appointment.reminderPaid) Color(0xFF167447) else Color(0xFF665C4E)
+                                    )
+                                )
+                            }
+                            Row {
+                                if (appointment.status != "Completed") TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
+                                var confirmDelete by remember(appointment.id) { mutableStateOf(false) }
+                                TextButton(onClick = { confirmDelete = true }) { Text(s("delete"), color = Color(0xFFB3261E)) }
+                                if (confirmDelete) AlertDialog(
+                                    onDismissRequest = { confirmDelete = false },
+                                    title = { Text("Delete appointment?") },
+                                    text = { Text("This appointment will be removed. Continue?") },
+                                    confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text("Delete") } },
+                                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+                                )
+                            }
                         }
                     }
                 }
@@ -740,7 +929,6 @@ private fun AppointmentPage(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaymentPage(s: (String) -> String, payments: List<Payment>) {
     var fromDate by remember { mutableStateOf("") }
@@ -1263,12 +1451,12 @@ private fun Field(label: String, value: String, onValueChange: (String) -> Unit)
 
 private fun generatePatientCode(existingCodes: Set<String>): String {
     for (letter in 'A'..'Z') {
-        for (number in 1..9999) {
-            val candidate = "$letter${number.toString().padStart(4, '0')}"
-            if (candidate !in existingCodes) return candidate
+        for (number in 1..999) {
+            val candidate = "$letter${number.toString().padStart(3, '0')}"
+            if (existingCodes.none { it.equals(candidate, ignoreCase = true) }) return candidate
         }
     }
-    throw IllegalStateException("Patient code range A0001-Z9999 is exhausted")
+    throw IllegalStateException("Patient code range A001-Z999 is exhausted")
 }
 
 private fun calculateAge(dateOfBirth: String): String {
