@@ -72,18 +72,6 @@ data class Invoice(
     @ColumnInfo(defaultValue = "1") val finalized: Boolean = true
 )
 
-@Entity(tableName = "invoice_service_items", indices = [Index(value = ["invoiceId"])])
-data class InvoiceServiceItem(
-    @PrimaryKey(autoGenerate = true) val id: Int = 0,
-    val invoiceId: Int,
-    val serviceDescription: String,
-    val serviceDate: String,
-    val toothReference: String = "",
-    val status: String = "Planned",
-    val price: String,
-    val note: String = ""
-)
-
 @Entity(tableName = "treatments")
 data class Treatment(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -133,18 +121,13 @@ interface ClinicDao {
     @Query("UPDATE invoices SET patientName = :newName WHERE patientCode = :patientCode")
     suspend fun updateInvoicePatientName(patientCode: String, newName: String)
 
-    @Query("UPDATE payments SET patientName = :newName WHERE patientName = :oldName AND invoiceId IS NULL")
-    suspend fun updateUnlinkedPaymentPatientName(oldName: String, newName: String)
-
-    @Query("UPDATE treatments SET patientName = :newName WHERE patientName = :oldName")
-    suspend fun updateTreatmentPatientName(oldName: String, newName: String)
-
     @androidx.room.Transaction
     suspend fun updatePatientNameReferences(patientCode: String, oldName: String, newName: String) {
+        // Update only records with a stable patient-code link.
+        // Legacy payments/treatments without patientCode are intentionally left unchanged
+        // to avoid changing another patient's records when names are shared.
         updateAppointmentPatientName(patientCode, newName)
         updateInvoicePatientName(patientCode, newName)
-        updateUnlinkedPaymentPatientName(oldName, newName)
-        updateTreatmentPatientName(oldName, newName)
     }
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -155,21 +138,6 @@ interface ClinicDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addInvoice(item: Invoice): Long
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun addInvoiceServiceItem(item: InvoiceServiceItem): Long
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun addInvoiceServiceItems(items: List<InvoiceServiceItem>)
-
-    @Query("SELECT * FROM invoice_service_items WHERE invoiceId = :invoiceId ORDER BY id ASC")
-    fun invoiceServiceItems(invoiceId: Int): Flow<List<InvoiceServiceItem>>
-
-    @androidx.room.Update
-    suspend fun updateInvoiceServiceItem(item: InvoiceServiceItem)
-
-    @Query("DELETE FROM invoice_service_items WHERE id = :itemId")
-    suspend fun deleteInvoiceServiceItem(itemId: Int)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addTreatment(item: Treatment)
@@ -195,13 +163,10 @@ interface ClinicDao {
     @Query("DELETE FROM patient_attachments WHERE id = :itemId")
     suspend fun deleteAttachment(itemId: Int)
 
-    @Query("SELECT * FROM patients WHERE archived = 0 ORDER BY id DESC")
+    @Query("SELECT * FROM patients WHERE archived = 0 ORDER BY name COLLATE NOCASE")
     fun patients(): Flow<List<Patient>>
 
-    @Query("SELECT code FROM patients")
-    suspend fun allPatientCodes(): List<String>
-
-    @Query("SELECT * FROM patients WHERE archived = 1 ORDER BY id DESC")
+    @Query("SELECT * FROM patients WHERE archived = 1 ORDER BY name COLLATE NOCASE")
     fun archivedPatients(): Flow<List<Patient>>
 
     @Query("SELECT * FROM appointments ORDER BY date, time")
@@ -236,8 +201,8 @@ interface ClinicDao {
 }
 
 @Database(
-    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceServiceItem::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
-    version = 8,
+    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
+    version = 7,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -281,14 +246,6 @@ abstract class ClinicDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE patients ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
             }
         }
-        private val MIGRATION_7_8 = object : Migration(7, 8) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS invoice_service_items (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, invoiceId INTEGER NOT NULL, serviceDescription TEXT NOT NULL, serviceDate TEXT NOT NULL, toothReference TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Planned', price TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_invoice_service_items_invoiceId ON invoice_service_items (invoiceId)")
-                // Preserve existing invoices by representing each legacy invoice as one initial service line.
-                db.execSQL("INSERT INTO invoice_service_items (invoiceId, serviceDescription, serviceDate, toothReference, status, price, note) SELECT id, serviceDescription, date, '', 'Planned', totalAmount, note FROM invoices")
-            }
-        }
         @Volatile private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
@@ -297,7 +254,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinic_manager.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { INSTANCE = it }
             }
     }
 }
