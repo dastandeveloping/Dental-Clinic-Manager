@@ -11,50 +11,48 @@ permissions:
 
 jobs:
   build:
+    name: Build Corrected Step 5 APK
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout development branch
         uses: actions/checkout@v4
 
-      - name: Extract Step 5 and overlay branch source
+      - name: Extract corrected Step 5 source
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_NAME='DentalClinicManager-v2.3.2-Integrated-Root-Source-Step5.zip'
-          ZIP_PATH="$(find "$GITHUB_WORKSPACE" -type f -name "$ZIP_NAME" -not -path '*/.git/*' -print -quit)"
-          if [[ -z "$ZIP_PATH" ]]; then
-            echo "ERROR: Cannot find $ZIP_NAME in checked-out branch."
-            echo 'Files at repository root:'
-            ls -la "$GITHUB_WORKSPACE"
+
+          ZIP_NAME="Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
+          ZIP_PATH="$GITHUB_WORKSPACE/$ZIP_NAME"
+          test -f "$ZIP_PATH" || {
+            echo "ERROR: Missing $ZIP_NAME in repository root."
             exit 1
-          fi
-          echo "Found Step 5 archive: $ZIP_PATH"
-          mkdir -p "$RUNNER_TEMP/step5-extract"
-          unzip -q "$ZIP_PATH" -d "$RUNNER_TEMP/step5-extract"
-          SETTINGS_FILE="$(find "$RUNNER_TEMP/step5-extract" -type f -name settings.gradle.kts -print -quit)"
-          if [[ -z "$SETTINGS_FILE" ]]; then
-            echo 'ERROR: Extracted Step 5 archive has no settings.gradle.kts.'
-            find "$RUNNER_TEMP/step5-extract" -maxdepth 4 -type f | head -80
-            exit 1
-          fi
-          PROJECT="$(dirname "$SETTINGS_FILE")"
+          }
+
+          PROJECT="$RUNNER_TEMP/dental-clinic-step5"
+          mkdir -p "$PROJECT"
+          unzip -q "$ZIP_PATH" -d "$PROJECT"
+
+          test -f "$PROJECT/settings.gradle.kts"
           test -f "$PROJECT/build.gradle.kts"
           test -f "$PROJECT/app/build.gradle.kts"
-          MAIN_REL='app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt'
-          DB_REL='app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt'
-          BRANCH_MAIN="$GITHUB_WORKSPACE/$MAIN_REL"
-          BRANCH_DB="$GITHUB_WORKSPACE/$DB_REL"
-          test -s "$BRANCH_MAIN" || { echo "ERROR: Missing branch file $MAIN_REL"; exit 1; }
-          test -s "$BRANCH_DB" || { echo "ERROR: Missing branch file $DB_REL"; exit 1; }
-          mkdir -p "$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager"
-          cp "$BRANCH_MAIN" "$PROJECT/$MAIN_REL"
-          cp "$BRANCH_DB" "$PROJECT/$DB_REL"
-          grep -Fq 'number.toString().padStart(3' "$PROJECT/$MAIN_REL" || { echo 'ERROR: Three-digit generator not found in overlaid MainActivity.kt'; exit 1; }
-          grep -Fq 'sortedByDescending { it.id }' "$PROJECT/$MAIN_REL" || { echo 'ERROR: Newest-first patient sorting not found'; exit 1; }
-          grep -Fq 'ORDER BY id DESC' "$PROJECT/$DB_REL" || { echo 'ERROR: Newest-first database query not found'; exit 1; }
-          echo 'Verified files that will be compiled:'
-          sha256sum "$PROJECT/$MAIN_REL" "$PROJECT/$DB_REL"
-          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+          test -f "$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          test -f "$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
+
+          MAIN="$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          DB="$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
+
+          grep -Fq 'number.toString().padStart(3' "$MAIN"
+          grep -Fq 'suspend fun allPatientCodes(): List<String>' "$DB"
+          grep -Fq 'startsWith("078")' "$MAIN"
+          grep -Fq 'R.drawable.zain_iraq_logo' "$MAIN"
+          grep -Fq 'textColor: Color = Color.White' "$MAIN"
+
+          # Copy the Android project, but keep the workflow controlled by this
+          # repository file rather than the workflow bundled in the source ZIP.
+          rsync -a --exclude='.github/' "$PROJECT/" "$GITHUB_WORKSPACE/"
+          echo "Corrected Step 5 source extracted and validated."
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -64,21 +62,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdkmanager --licenses </dev/null || true
-          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
-
-      - name: Prepare project workspace
-        shell: bash
-        run: |
-          set -euo pipefail
-          cp -a "$PROJECT/." "$GITHUB_WORKSPACE/"
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
+        with:
+          packages: 'platform-tools, platforms;android-35, build-tools;35.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -91,7 +76,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_BASE64" || { echo 'ERROR: ANDROID_KEYSTORE_BASE64 secret is missing'; exit 1; }
+          test -n "$KEYSTORE_BASE64" || {
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing."
+            exit 1
+          }
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dental-clinic-upload.jks"
           test -s "$RUNNER_TEMP/dental-clinic-upload.jks"
 
@@ -107,14 +95,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK='app/build/outputs/apk/release/app-release.apk'
-          test -s "$APK" || { echo 'ERROR: Release APK was not generated'; exit 1; }
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK" || {
+            echo "ERROR: Release APK was not generated."
+            exit 1
+          }
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Dental-Clinic-Manager-v2.3-Patient-Sorting-Verified
+          name: Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Signed
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           compression-level: 0
