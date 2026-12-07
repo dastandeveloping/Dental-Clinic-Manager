@@ -18,41 +18,82 @@ jobs:
       - name: Checkout development branch
         uses: actions/checkout@v4
 
-      - name: Extract corrected Step 5 source
+      - name: Extract and diagnose corrected Step 5 source
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
 
           ZIP_NAME="Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
           ZIP_PATH="$GITHUB_WORKSPACE/$ZIP_NAME"
-          test -f "$ZIP_PATH" || {
-            echo "ERROR: Missing $ZIP_NAME in repository root."
-            exit 1
-          }
-
           PROJECT="$RUNNER_TEMP/dental-clinic-step5"
-          mkdir -p "$PROJECT"
-          unzip -q "$ZIP_PATH" -d "$PROJECT"
 
-          test -f "$PROJECT/settings.gradle.kts"
-          test -f "$PROJECT/build.gradle.kts"
-          test -f "$PROJECT/app/build.gradle.kts"
-          test -f "$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
-          test -f "$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
+          echo "Checking source archive..."
+          if [[ ! -f "$ZIP_PATH" ]]; then
+            echo "::error::ZIP not found at repository root: $ZIP_NAME"
+            echo "Root files:"
+            find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -printf '%f\n' | sort
+            exit 1
+          fi
+
+          mkdir -p "$PROJECT"
+          if ! unzip -q "$ZIP_PATH" -d "$PROJECT"; then
+            echo "::error::ZIP extraction failed."
+            exit 1
+          fi
 
           MAIN="$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
           DB="$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
 
-          grep -Fq 'number.toString().padStart(3' "$MAIN"
-          grep -Fq 'suspend fun allPatientCodes(): List<String>' "$DB"
-          grep -Fq 'startsWith("078")' "$MAIN"
-          grep -Fq 'R.drawable.zain_iraq_logo' "$MAIN"
-          grep -Fq 'textColor: Color = Color.White' "$MAIN"
+          failed=0
+          check_file() {
+            local path="$1"
+            if [[ -f "$path" ]]; then
+              echo "PASS file: ${path#"$PROJECT"/}"
+            else
+              echo "::error::MISSING file: ${path#"$PROJECT"/}"
+              failed=1
+            fi
+          }
+          check_text() {
+            local label="$1"
+            local needle="$2"
+            local file="$3"
+            if [[ -f "$file" ]] && grep -Fq -- "$needle" "$file"; then
+              echo "PASS check: $label"
+            else
+              echo "::error::FAILED check: $label"
+              if [[ -f "$file" ]]; then
+                echo "File checked: ${file#"$PROJECT"/}"
+                echo "Nearby matching lines (if any):"
+                grep -Fn -- "${needle:0:24}" "$file" || true
+              else
+                echo "File does not exist: ${file#"$PROJECT"/}"
+              fi
+              failed=1
+            fi
+          }
 
-          # Copy the Android project, but keep the workflow controlled by this
-          # repository file rather than the workflow bundled in the source ZIP.
+          check_file "$PROJECT/settings.gradle.kts"
+          check_file "$PROJECT/build.gradle.kts"
+          check_file "$PROJECT/app/build.gradle.kts"
+          check_file "$MAIN"
+          check_file "$DB"
+          check_file "$PROJECT/app/src/main/res/drawable-nodpi/zain_iraq_logo.png"
+
+          check_text "three-digit patient code generator" "number.toString().padStart(3" "$MAIN"
+          check_text "DAO allPatientCodes query" "suspend fun allPatientCodes(): List<String>" "$DB"
+          check_text "Zain Iraq 078 prefix" 'startsWith("078")' "$MAIN"
+          check_text "Zain logo resource reference" "R.drawable.zain_iraq_logo" "$MAIN"
+          check_text "white phone text default" "textColor: Color = Color.White" "$MAIN"
+
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error::Source validation failed. Review the named FAILED/MISSING checks above."
+            exit 1
+          fi
+
+          echo "All source checks passed. Copying Android project while preserving repository workflows."
           rsync -a --exclude='.github/' "$PROJECT/" "$GITHUB_WORKSPACE/"
-          echo "Corrected Step 5 source extracted and validated."
+          echo "Source extraction and validation completed successfully."
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -77,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_BASE64" || {
-            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing."
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing."
             exit 1
           }
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dental-clinic-upload.jks"
@@ -97,7 +138,7 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK" || {
-            echo "ERROR: Release APK was not generated."
+            echo "::error::Release APK was not generated."
             exit 1
           }
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
