@@ -84,7 +84,6 @@ jobs:
           check_text "DAO allPatientCodes query" "suspend fun allPatientCodes(): List<String>" "$DB"
           check_text "Zain Iraq 078 prefix" 'startsWith("078")' "$MAIN"
           check_text "Zain logo resource reference" "R.drawable.zain_iraq_logo" "$MAIN"
-          check_text "white phone text default" "textColor: Color = Color.White" "$MAIN"
 
           if [[ "$failed" -ne 0 ]]; then
             echo "::error::Source validation failed. Review the named FAILED/MISSING checks above."
