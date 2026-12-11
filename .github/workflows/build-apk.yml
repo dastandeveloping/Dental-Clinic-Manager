@@ -90,9 +90,36 @@ jobs:
             exit 1
           fi
 
-          echo "All source checks passed. Copying Android project while preserving repository workflows."
+          echo "All source checks passed. Applying patient-search correction to extracted project."
+          python3 - "$MAIN" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          old = """            val matchesQuery = query.isBlank() || patient.name.contains(query, true) || patient.code.contains(query, true) || patient.phone.contains(query.filter { it.isDigit() || it == '+' }, true) || patient.phone2.contains(query.filter { it.isDigit() || it == '+' }, true)"""
+          new = r"""            val normalizedQuery = query.trim()
+                      val queryDigits = normalizedQuery.filter { it.isDigit() }
+                      val nameTerms = normalizedQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
+                      val nameMatches = nameTerms.isEmpty() || nameTerms.all { term ->
+                          patient.name.split(Regex("\\s+")).any { namePart -> namePart.contains(term, ignoreCase = true) }
+                      }
+                      val codeMatches = normalizedQuery.isNotEmpty() && patient.code.contains(normalizedQuery, ignoreCase = true)
+                      val phoneMatches = queryDigits.isNotEmpty() && listOf(patient.phone, patient.phone2).any { phone ->
+                          phone.filter { it.isDigit() }.contains(queryDigits)
+                      }
+                      val matchesQuery = normalizedQuery.isBlank() || nameMatches || codeMatches || phoneMatches"""
+          if source.count(old) != 1:
+              raise SystemExit(f"Expected exactly one original search expression; found {source.count(old)}. Refusing build.")
+          path.write_text(source.replace(old, new))
+          print("PASS: patient search fix applied to APK source")
+          PY
+          grep -Fq 'val normalizedQuery = query.trim()' "$MAIN" || {
+            echo "::error::Patient search correction missing from APK source."
+            exit 1
+          }
+
+          echo "Copying validated Android project while preserving repository workflows."
           rsync -a --exclude='.github/' "$PROJECT/" "$GITHUB_WORKSPACE/"
-          echo "Source extraction and validation completed successfully."
+          echo "Source extraction, correction, and validation completed successfully."
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
