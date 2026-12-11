@@ -460,17 +460,7 @@ private fun PatientPage(
         }
         val filtered = patients.filter { patient ->
             val patientCategories = patient.specialty.split(",").map { it.trim() }.filter { it.isNotBlank() }
-            val normalizedQuery = query.trim()
-            val queryDigits = normalizedQuery.filter { it.isDigit() }
-            val nameTerms = normalizedQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val nameMatches = nameTerms.isEmpty() || nameTerms.all { term ->
-                patient.name.split(Regex("\\s+")).any { namePart -> namePart.contains(term, ignoreCase = true) }
-            }
-            val codeMatches = normalizedQuery.isNotEmpty() && patient.code.contains(normalizedQuery, ignoreCase = true)
-            val phoneMatches = queryDigits.isNotEmpty() && listOf(patient.phone, patient.phone2).any { phone ->
-                phone.filter { it.isDigit() }.contains(queryDigits)
-            }
-            val matchesQuery = normalizedQuery.isBlank() || nameMatches || codeMatches || phoneMatches
+            val matchesQuery = query.isBlank() || patient.name.contains(query, true) || patient.code.contains(query, true) || patient.phone.contains(query.filter { it.isDigit() || it == '+' }, true) || patient.phone2.contains(query.filter { it.isDigit() || it == '+' }, true)
             val matchesCategory = selectedCategory == "All" || patientCategories.any { it.equals(selectedCategory, true) || (selectedCategory == "Implants" && it.equals("Dental Implant", true)) }
             matchesQuery && matchesCategory
         }
