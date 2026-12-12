@@ -163,6 +163,22 @@ jobs:
               raise SystemExit("Searchable appointment patient dialog is incomplete.")
           target_source = target_source.replace(old_dialog, new_dialog, 1)
 
+          call_marker = "        AppointmentDialog("
+          call_end_marker = chr(10) + "    }" + chr(10)
+          def extract_dialog_call(source):
+              a = source.find(call_marker)
+              if a < 0:
+                  raise SystemExit("Could not locate AppointmentDialog call site.")
+              b = source.find(call_end_marker, a)
+              if b < 0:
+                  raise SystemExit("Could not locate end of AppointmentDialog call site.")
+              return source[a:b]
+          new_call = extract_dialog_call(branch_source)
+          old_call = extract_dialog_call(target_source)
+          if "onRegisterPatient" not in new_call:
+              raise SystemExit("Updated AppointmentDialog call site is missing onRegisterPatient.")
+          target_source = target_source.replace(old_call, new_call, 1)
+
           visit_old = '''item { ProfileSection("Visits (${appointments.size})") {
                       if (appointments.isEmpty()) Text("No visits recorded.")
                       appointments.forEach { Text("${it.date} • ${it.time} — ${it.reason} (${it.status})") }
