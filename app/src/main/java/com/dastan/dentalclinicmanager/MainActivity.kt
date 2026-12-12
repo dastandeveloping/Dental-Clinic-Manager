@@ -745,25 +745,36 @@ private fun AppointmentPage(
             }
         }
 
-        // The three modes are always visible above search; daily list is the default.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        // Three separate icon-only view controls; List is the default.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             listOf(
-                Triple("daily_list_v2", "☷", "List"),
-                Triple("grid", "▦", "Grid"),
-                Triple("calendar", "▣", "Calendar")
-            ).forEach { (key, symbol, label) ->
+                Triple("daily_list_v2", "☷", "List view"),
+                Triple("grid", "▦", "Grid view"),
+                Triple("calendar", "▣", "Calendar view")
+            ).forEach { (key, symbol, description) ->
                 val selected = view == key
-                OutlinedButton(
+                androidx.compose.material3.Surface(
                     onClick = { view = key },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (selected) Navy else Color.White,
-                        contentColor = if (selected) Color.White else Navy
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Navy else Color(0xFFD5DCE3))
+                    modifier = Modifier.size(54.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) Color(0xFFE9DDF5) else Color.Transparent,
+                    border = androidx.compose.foundation.BorderStroke(
+                        if (selected) 1.5.dp else 1.dp,
+                        if (selected) Color(0xFFB99BD8) else Color(0xFFD5DCE3)
+                    )
                 ) {
-                    Text("$symbol  $label", fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            symbol,
+                            color = if (selected) Navy else Color(0xFF596574),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
