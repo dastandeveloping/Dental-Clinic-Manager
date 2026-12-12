@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
@@ -726,6 +728,7 @@ private fun AppointmentPage(
     var view by remember { mutableStateOf("daily_list_v2") }
     var query by remember { mutableStateOf("") }
     var selectedDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+    var expandedDate by remember { mutableStateOf<String?>(null) }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     var displayedYear by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) }
@@ -886,9 +889,11 @@ private fun AppointmentPage(
                             val dayItems = if (dateString == null) emptyList() else monthAppointments.filter { it.date == dateString }
                             val selected = dateString != null && dateString == selectedDate
                             Card(
-                                modifier = Modifier.weight(1f).heightIn(min = 76.dp).clickable(enabled = day != null) {
-                                    if (dateString != null) selectedDate = dateString
-                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 76.dp).combinedClickable(
+                                    enabled = day != null,
+                                    onClick = { if (dateString != null) selectedDate = dateString },
+                                    onLongClick = { if (dateString != null) expandedDate = dateString }
+                                ),
                                 shape = RoundedCornerShape(10.dp),
                                 border = androidx.compose.foundation.BorderStroke(
                                     if (selected) 2.dp else 0.7.dp,
@@ -976,6 +981,68 @@ private fun AppointmentPage(
                             appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
                             onDelete, onOpenPatient, Modifier.fillMaxWidth()
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    expandedDate?.let { previewDate ->
+        val previewAppointments = appointments
+            .filter { it.date == previewDate }
+            .filter { item ->
+                val q = query.trim()
+                q.isBlank() || item.patientName.contains(q, true) ||
+                    item.patientCode.contains(q, true) || item.reason.contains(q, true) ||
+                    item.performedToday.contains(q, true) || item.nextVisitPlan.contains(q, true)
+            }
+            .sortedWith(compareBy<Appointment> { it.time }.thenBy { it.patientName })
+
+        Popup(
+            alignment = Alignment.Center,
+            onDismissRequest = { expandedDate = null }
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 540.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = Color.White,
+                shadowElevation = 18.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Teal)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(previewDate, color = Navy, fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleLarge)
+                            Text("${previewAppointments.size} appointments", color = Teal,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(onClick = { expandedDate = null }) { Text("Close") }
+                    }
+                    if (previewAppointments.isEmpty()) {
+                        EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(previewAppointments, key = { it.id }) { appointment ->
+                                AppointmentCard(
+                                    appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                                    onDelete, { code ->
+                                        expandedDate = null
+                                        onOpenPatient(code)
+                                    }, Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
             }
