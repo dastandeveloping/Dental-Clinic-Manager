@@ -117,6 +117,33 @@ jobs:
             exit 1
           }
 
+          echo "Applying searchable patient picker to appointment dialog."
+          BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          python3 - "$MAIN" "$BRANCH_MAIN" <<'PY'
+          import pathlib, sys
+          target = pathlib.Path(sys.argv[1])
+          branch_source = pathlib.Path(sys.argv[2]).read_text()
+          target_source = target.read_text()
+          start = "@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nprivate fun AppointmentDialog("
+          end = "\n@Composable\nprivate fun PaymentDialog("
+          def extract(source):
+              a = source.find(start)
+              b = source.find(end, a + len(start))
+              if a < 0 or b < 0:
+                  raise SystemExit("Could not locate AppointmentDialog boundaries.")
+              return source[a:b]
+          new_dialog = extract(branch_source)
+          old_dialog = extract(target_source)
+          if "Search patient name, code or phone" not in new_dialog:
+              raise SystemExit("Branch AppointmentDialog does not contain searchable picker.")
+          target.write_text(target_source.replace(old_dialog, new_dialog, 1))
+          print("PASS: searchable appointment patient picker applied to APK source")
+          PY
+          grep -Fq 'Search patient name, code or phone' "$MAIN" || {
+            echo "::error::Searchable appointment patient picker missing from APK source."
+            exit 1
+          }
+
           echo "Copying validated Android project while preserving repository workflows."
           rsync -a --exclude='.github/' "$PROJECT/" "$GITHUB_WORKSPACE/"
           echo "Source extraction, correction, and validation completed successfully."
