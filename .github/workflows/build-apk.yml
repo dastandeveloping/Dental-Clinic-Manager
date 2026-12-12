@@ -159,6 +159,21 @@ jobs:
               raise SystemExit("New appointment views are incomplete.")
           target_source = target_source.replace(old_page, new_page, 1)
 
+          # Merge the matching card renderer so narrow Grid cards keep time on one line.
+          card_start = "private fun AppointmentCard("
+          card_end = chr(10) + "@OptIn(ExperimentalMaterial3Api::class)" + chr(10) + "private fun PaymentPage("
+          def extract_card(source):
+              a = source.find(card_start)
+              b = source.find(card_end, a + len(card_start))
+              if a < 0 or b < 0:
+                  raise SystemExit("Could not locate AppointmentCard block.")
+              return source[a:b]
+          new_card = extract_card(branch_source)
+          old_card = extract_card(target_source)
+          if "widthIn(min = 54.dp)" not in new_card or "softWrap = false" not in new_card:
+              raise SystemExit("Responsive appointment card time layout is missing.")
+          target_source = target_source.replace(old_card, new_card, 1)
+
           dialog_start = "private fun AppointmentDialog("
           dialog_end = chr(10) + "@Composable" + chr(10) + "private fun PaymentDialog("
           def extract_dialog(source):
