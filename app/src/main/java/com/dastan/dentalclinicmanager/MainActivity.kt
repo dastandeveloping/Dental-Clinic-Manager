@@ -317,7 +317,16 @@ private fun ClinicApp() {
     }
 
     if (showAppointmentDialog) {
-        AppointmentDialog(strings, patients, onDismiss = { showAppointmentDialog = false }) { name, code, date, time, reason, performed, nextPlan ->
+        AppointmentDialog(
+            s = strings,
+            patients = patients,
+            onDismiss = { showAppointmentDialog = false },
+            onRegisterPatient = {
+                showAppointmentDialog = false
+                screen = "patients"
+                showPatientDialog = true
+            }
+        ) { name, code, date, time, reason, performed, nextPlan ->
             scope.launch { dao.addAppointment(Appointment(patientName = name, patientCode = code, date = date, time = time, reason = reason, performedToday = performed, nextVisitPlan = nextPlan)) }
             showAppointmentDialog = false
         }
@@ -1002,15 +1011,45 @@ private fun AppointmentCard(
             Text("Status: ${statusLabel(s, appointment.status)}",
                 color = if (appointment.status == "Completed") Teal else Navy,
                 fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AssistChip(
-                    onClick = { onToggleSeen(appointment) },
-                    label = { Text(if (appointment.seen) "● Seen" else "○ Not seen") }
-                )
-                AssistChip(
-                    onClick = { onToggleReminderPaid(appointment) },
-                    label = { Text(if (appointment.reminderPaid) "● Reminder: Paid" else "○ Reminder: Unpaid") }
-                )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f).clickable { onToggleSeen(appointment) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (appointment.seen) Color(0xFFE1F3E8) else Color(0xFFF1F2F3),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (appointment.seen) Color(0xFF4B9B69) else Color(0xFF9AA1A8))
+                ) {
+                    Text(
+                        if (appointment.seen) "● Seen" else "○ Not seen",
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 9.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        color = if (appointment.seen) Color(0xFF287447) else Color(0xFF42484E)
+                    )
+                }
+                Surface(
+                    modifier = Modifier.weight(1f).clickable { onToggleReminderPaid(appointment) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (appointment.reminderPaid) Color(0xFFE1F3E8) else Color(0xFFFCE8E6),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (appointment.reminderPaid) Color(0xFF4B9B69) else Color(0xFFCB625B))
+                ) {
+                    Text(
+                        if (appointment.reminderPaid) "● Paid" else "○ Unpaid",
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 9.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        color = if (appointment.reminderPaid) Color(0xFF287447) else Color(0xFFB3261E)
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (appointment.status != "Completed") {
@@ -1346,45 +1385,106 @@ private fun AppointmentDialog(
     s: (String) -> String,
     patients: List<Patient>,
     onDismiss: () -> Unit,
+    onRegisterPatient: () -> Unit,
     onSave: (String, String, String, String, String, String, String) -> Unit
 ) {
-    var selectedName by remember { mutableStateOf(patients.firstOrNull()?.name ?: "") }
-    var selectedCode by remember { mutableStateOf(patients.firstOrNull()?.code ?: "") }
+    var patientQuery by remember { mutableStateOf("") }
+    var selectedPatient by remember { mutableStateOf<Patient?>(null) }
+    var showMatches by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var time by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.US).format(Date())) }
     var reason by remember { mutableStateOf("") }
     var performed by remember { mutableStateOf("") }
     var nextPlan by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(false) }
+
+    val normalizedQuery = patientQuery.trim()
+    val queryDigits = normalizedQuery.filter { it.isDigit() }
+    val matchingPatients = remember(patients, normalizedQuery) {
+        if (normalizedQuery.isBlank()) emptyList()
+        else {
+            val terms = normalizedQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
+            patients.filter { patient ->
+                val nameMatch = terms.all { term ->
+                    patient.name.split(Regex("\\s+")).any { part -> part.contains(term, ignoreCase = true) }
+                }
+                val codeMatch = patient.code.contains(normalizedQuery, ignoreCase = true)
+                val phoneMatch = queryDigits.isNotEmpty() && listOf(patient.phone, patient.phone2).any { phone ->
+                    phone.filter { it.isDigit() }.contains(queryDigits)
+                }
+                nameMatch || codeMatch || phoneMatch
+            }.take(30)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(s("addAppointment")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (patients.isEmpty()) {
-                    Text("Register a patient before booking an appointment.")
-                } else {
-                    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                        OutlinedTextField(
-                            value = selectedName,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(s("choosePatient")) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            patients.forEach { patient ->
-                                DropdownMenuItem(
-                                    text = { Text(patient.name) },
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = if (selectedPatient != null) selectedPatient!!.name else patientQuery,
+                    onValueChange = {
+                        patientQuery = it
+                        selectedPatient = null
+                        showMatches = true
+                    },
+                    label = { Text(s("choosePatient")) },
+                    placeholder = { Text("Type name, patient code or phone") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search patients") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                if (selectedPatient != null) {
+                    Text(
+                        "Selected: ${selectedPatient!!.name} · ${selectedPatient!!.code}",
+                        color = Teal,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TextButton(onClick = {
+                        selectedPatient = null
+                        patientQuery = ""
+                        showMatches = false
+                    }) { Text("Change patient") }
+                } else if (showMatches && normalizedQuery.isNotBlank()) {
+                    if (matchingPatients.isEmpty()) {
+                        Text("No matching patient found.", color = Color(0xFFB3261E))
+                        TextButton(onClick = onRegisterPatient) { Text("＋ Register new patient") }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp)
+                                .verticalScroll(rememberScrollState())
+                                .background(Color(0xFFF5F3F7), RoundedCornerShape(10.dp))
+                                .padding(4.dp)
+                        ) {
+                            matchingPatients.forEach { patient ->
+                                TextButton(
                                     onClick = {
-                                        selectedName = patient.name
-                                        selectedCode = patient.code
-                                        expanded = false
+                                        selectedPatient = patient
+                                        patientQuery = patient.name
+                                        showMatches = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(patient.name, color = Navy, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "${patient.code}  ·  ${patient.phone}${if (patient.phone2.isNotBlank()) "  ·  ${patient.phone2}" else ""}",
+                                            color = Color(0xFF596574),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
                     }
+                } else if (patients.isEmpty()) {
+                    Text("No patients registered yet.")
+                    TextButton(onClick = onRegisterPatient) { Text("＋ Register new patient") }
                 }
                 DatePickerField(label = s("date"), value = date, onValueChange = { date = it })
                 TimePickerField(label = s("time"), value = time, onValueChange = { time = it })
@@ -1395,8 +1495,12 @@ private fun AppointmentDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = patients.isNotEmpty() && date.isNotBlank() && time.isNotBlank(),
-                onClick = { onSave(selectedName, selectedCode, date, time, reason, performed, nextPlan) }
+                enabled = selectedPatient != null && date.isNotBlank() && time.isNotBlank(),
+                onClick = {
+                    selectedPatient?.let { patient ->
+                        onSave(patient.name, patient.code, date, time, reason, performed, nextPlan)
+                    }
+                }
             ) { Text(s("save")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(s("cancel")) } }
