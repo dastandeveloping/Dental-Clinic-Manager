@@ -717,6 +717,8 @@ private fun AppointmentPage(
     var query by remember { mutableStateOf("") }
     var selectedDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    var displayedYear by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
+    var displayedMonth by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) }
     val activeDate = if (view == "calendar") selectedDate else today
     val dateAppointments = appointments
         .filter { it.date == activeDate }
@@ -777,21 +779,135 @@ private fun AppointmentPage(
         )
 
         if (view == "calendar") {
-            val initialMillis = remember {
-                runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDate)?.time }.getOrNull()
+            val monthLabel = remember(displayedYear, displayedMonth) {
+                val monthCalendar = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.YEAR, displayedYear)
+                    set(java.util.Calendar.MONTH, displayedMonth)
+                    set(java.util.Calendar.DAY_OF_MONTH, 1)
+                }
+                SimpleDateFormat("MMMM yyyy", Locale.US).format(monthCalendar.time)
             }
-            val dateState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-            LaunchedEffect(dateState.selectedDateMillis) {
-                dateState.selectedDateMillis?.let { millis ->
-                    selectedDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+            val firstWeekday = remember(displayedYear, displayedMonth) {
+                java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.YEAR, displayedYear)
+                    set(java.util.Calendar.MONTH, displayedMonth)
+                    set(java.util.Calendar.DAY_OF_MONTH, 1)
+                }.get(java.util.Calendar.DAY_OF_WEEK) - java.util.Calendar.SUNDAY
+            }
+            val daysInMonth = remember(displayedYear, displayedMonth) {
+                java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.YEAR, displayedYear)
+                    set(java.util.Calendar.MONTH, displayedMonth)
+                }.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            }
+            val calendarCells = (0 until 42).map { index ->
+                val day = index - firstWeekday + 1
+                if (day in 1..daysInMonth) day else null
+            }
+            val monthAppointments = appointments.filter { item ->
+                item.date.startsWith(String.format(Locale.US, "%04d-%02d", displayedYear, displayedMonth + 1)) &&
+                    (query.isBlank() || item.patientName.contains(query.trim(), true) ||
+                        item.patientCode.contains(query.trim(), true))
+            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(monthLabel, style = MaterialTheme.typography.titleLarge, color = Navy, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = {
+                                val c = java.util.Calendar.getInstance().apply {
+                                    set(java.util.Calendar.YEAR, displayedYear)
+                                    set(java.util.Calendar.MONTH, displayedMonth)
+                                    add(java.util.Calendar.MONTH, -1)
+                                }
+                                displayedYear = c.get(java.util.Calendar.YEAR)
+                                displayedMonth = c.get(java.util.Calendar.MONTH)
+                            }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("‹") }
+                            Spacer(Modifier.width(6.dp))
+                            OutlinedButton(onClick = {
+                                val c = java.util.Calendar.getInstance().apply {
+                                    set(java.util.Calendar.YEAR, displayedYear)
+                                    set(java.util.Calendar.MONTH, displayedMonth)
+                                    add(java.util.Calendar.MONTH, 1)
+                                }
+                                displayedYear = c.get(java.util.Calendar.YEAR)
+                                displayedMonth = c.get(java.util.Calendar.MONTH)
+                            }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("›") }
+                            TextButton(onClick = {
+                                val c = java.util.Calendar.getInstance()
+                                displayedYear = c.get(java.util.Calendar.YEAR)
+                                displayedMonth = c.get(java.util.Calendar.MONTH)
+                                selectedDate = today
+                            }) { Text("Today", color = Navy, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { weekday ->
+                            Text(weekday, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                items(6) { week ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        (0 until 7).forEach { weekday ->
+                            val day = calendarCells[week * 7 + weekday]
+                            val dateString = day?.let { String.format(Locale.US, "%04d-%02d-%02d", displayedYear, displayedMonth + 1, it) }
+                            val dayItems = if (dateString == null) emptyList() else monthAppointments.filter { it.date == dateString }
+                            val selected = dateString != null && dateString == selectedDate
+                            Card(
+                                modifier = Modifier.weight(1f).heightIn(min = 76.dp).clickable(enabled = day != null) {
+                                    if (dateString != null) selectedDate = dateString
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    if (selected) 2.dp else 0.7.dp,
+                                    if (selected) Teal else Color(0xFFE0E3E5)
+                                ),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (selected) Color(0xFFDDF3EA) else Color.White
+                                )
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    if (day != null) {
+                                        Text(day.toString(), color = if (selected) Navy else Color(0xFF596574),
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                        if (dayItems.isNotEmpty()) {
+                                            Text("${dayItems.size} appt", color = Teal,
+                                                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                            dayItems.take(2).forEach { appt ->
+                                                Text(appt.patientName, color = Navy, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text("Appointments on $selectedDate · ${dateAppointments.size}", color = Navy, fontWeight = FontWeight.Bold)
+                }
+                if (dateAppointments.isEmpty()) {
+                    item { EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.") }
+                } else {
+                    items(dateAppointments, key = { it.id }) { appointment ->
+                        AppointmentCard(
+                            appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                            onDelete, onOpenPatient, Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
-            DatePicker(
-                state = dateState,
-                modifier = Modifier.fillMaxWidth(),
-                title = { Text("Choose a day", Modifier.padding(start = 24.dp, top = 12.dp)) }
-            )
-            Text("Appointments on $selectedDate · ${dateAppointments.size}", color = Navy, fontWeight = FontWeight.Bold)
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
