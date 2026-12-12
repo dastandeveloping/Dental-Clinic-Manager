@@ -957,7 +957,6 @@ private fun AppointmentPage(
                     }
                 }
             }
-            }
         }
     }
 }
