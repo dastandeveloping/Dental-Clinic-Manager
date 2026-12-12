@@ -925,6 +925,18 @@ private fun AppointmentPage(
                 item {
                     Text("Appointments on $selectedDate · ${dateAppointments.size}", color = Navy, fontWeight = FontWeight.Bold)
                 }
+                if (dateAppointments.isEmpty()) {
+                    item {
+                        EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.")
+                    }
+                } else {
+                    items(dateAppointments, key = { it.id }) { appointment ->
+                        AppointmentCard(
+                            appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                            onDelete, onOpenPatient, Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
