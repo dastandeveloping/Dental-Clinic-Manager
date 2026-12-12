@@ -915,20 +915,9 @@ private fun AppointmentPage(
                 item {
                     Text("Appointments on $selectedDate · ${dateAppointments.size}", color = Navy, fontWeight = FontWeight.Bold)
                 }
-                if (view != "calendar") {
-            if (dateAppointments.isEmpty()) {
-                        item { EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.") }
-                    } else {
-                        items(dateAppointments, key = { it.id }) { appointment ->
-                            AppointmentCard(
-                                appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                                onDelete, onOpenPatient, Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Today · $today", color = Navy, fontWeight = FontWeight.Bold)
                     Text("${dateAppointments.size} appointments", color = Teal, fontWeight = FontWeight.SemiBold)
