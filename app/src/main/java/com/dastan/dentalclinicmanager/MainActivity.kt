@@ -922,7 +922,6 @@ private fun AppointmentPage(
                     Text("Today · $today", color = Navy, fontWeight = FontWeight.Bold)
                     Text("${dateAppointments.size} appointments", color = Teal, fontWeight = FontWeight.SemiBold)
                 }
-            }
     
             if (dateAppointments.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -957,6 +956,7 @@ private fun AppointmentPage(
                         )
                     }
                 }
+            }
             }
         }
     }
