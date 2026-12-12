@@ -1069,12 +1069,31 @@ private fun AppointmentCard(
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { onOpenPatient(appointment.patientCode) }, contentPadding = PaddingValues(0.dp)) {
-                    Text(appointment.patientName, color = Navy, fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium)
+                TextButton(
+                    onClick = { onOpenPatient(appointment.patientCode) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        appointment.patientName,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Navy,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
-                Text(appointment.time, color = Teal, fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleLarge)
+                Text(
+                    appointment.time,
+                    modifier = Modifier.widthIn(min = 54.dp),
+                    color = Teal,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End
+                )
             }
             Text("${appointment.date}  ·  Patient ID: ${appointment.patientCode}",
                 color = Color(0xFF596574), style = MaterialTheme.typography.bodySmall)
