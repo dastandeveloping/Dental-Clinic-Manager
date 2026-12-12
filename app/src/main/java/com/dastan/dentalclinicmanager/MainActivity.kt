@@ -885,7 +885,14 @@ private fun AppointmentPage(
                                             Text("${dayItems.size} appt", color = Teal,
                                                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                             dayItems.take(2).forEach { appt ->
-                                                Text(appt.patientName, color = Navy, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Box(Modifier.size(5.dp).background(Teal, RoundedCornerShape(50)))
+                                                    Text(appt.time, color = Color(0xFF26765F), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                }
+                                            }
+                                            if (dayItems.size > 2) {
+                                                Text("+${dayItems.size - 2}", color = Color(0xFF26765F),
+                                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
