@@ -712,44 +712,70 @@ private fun AppointmentPage(
     onDelete: (Appointment) -> Unit,
     onOpenPatient: (String) -> Unit
 ) {
-    var view by remember { mutableStateOf("list") }
+    // Deliberately use a fresh mode key so a previously selected calendar mode cannot reappear.
+    var view by remember { mutableStateOf("daily_list_v2") }
     var query by remember { mutableStateOf("") }
     var selectedDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-    val dateAppointments = appointments.filter { it.date == if (view == "calendar") selectedDate else today }
+    val activeDate = if (view == "calendar") selectedDate else today
+    val dateAppointments = appointments
+        .filter { it.date == activeDate }
         .filter { item ->
             val q = query.trim()
-            q.isBlank() || item.patientName.contains(q, true) || item.patientCode.contains(q, true)
-                || item.reason.contains(q, true)
-        }.sortedWith(compareBy<Appointment> { it.date }.thenBy { it.time })
+            q.isBlank() || item.patientName.contains(q, true) ||
+                item.patientCode.contains(q, true) || item.reason.contains(q, true) ||
+                item.performedToday.contains(q, true) || item.nextVisitPlan.contains(q, true)
+        }
+        .sortedWith(compareBy<Appointment> { it.time }.thenBy { it.patientName })
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(s("appointments"), style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("Appointments", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+                Text("Manage your daily schedule", color = Sage, style = MaterialTheme.typography.bodySmall)
+            }
             Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text("＋  ${s("addAppointment")}")
+                Text("＋  New appointment")
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("list" to "☷\nList", "grid" to "▦\nGrid", "calendar" to "▣\nCalendar").forEach { (key, label) ->
+
+        // The three modes are always visible above search; daily list is the default.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf(
+                Triple("daily_list_v2", "☷", "List"),
+                Triple("grid", "▦", "Grid"),
+                Triple("calendar", "▣", "Calendar")
+            ).forEach { (key, symbol, label) ->
                 val selected = view == key
                 OutlinedButton(
                     onClick = { view = key },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = if (selected) Navy else Color.White,
                         contentColor = if (selected) Color.White else Navy
-                    )
-                ) { Text(label, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Navy else Color(0xFFD5DCE3))
+                ) {
+                    Text("$symbol  $label", fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                }
             }
         }
+
         OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Search appointments") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") }
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Search name, patient code or treatment") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search appointments") },
+            shape = RoundedCornerShape(12.dp)
         )
+
         if (view == "calendar") {
             val initialMillis = remember {
                 runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDate)?.time }.getOrNull()
@@ -760,32 +786,51 @@ private fun AppointmentPage(
                     selectedDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
                 }
             }
-            DatePicker(state = dateState, modifier = Modifier.fillMaxWidth(), title = {
-                Text("Select appointment date", Modifier.padding(start = 24.dp, top = 16.dp))
-            })
-            Text("Appointments on $selectedDate", color = Navy, fontWeight = FontWeight.Bold)
+            DatePicker(
+                state = dateState,
+                modifier = Modifier.fillMaxWidth(),
+                title = { Text("Choose a day", Modifier.padding(start = 24.dp, top = 12.dp)) }
+            )
+            Text("Appointments on $selectedDate · ${dateAppointments.size}", color = Navy, fontWeight = FontWeight.Bold)
         } else {
-            Text("Today's appointments · $today", color = Navy, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Today · $today", color = Navy, fontWeight = FontWeight.Bold)
+                Text("${dateAppointments.size} appointments", color = Teal, fontWeight = FontWeight.SemiBold)
+            }
         }
+
         if (dateAppointments.isEmpty()) {
-            EmptyMessage(if (query.isBlank()) "No appointments for this date." else "No matching appointments.")
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.")
+            }
         } else if (view == "grid") {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 dateAppointments.chunked(2).forEach { rowItems ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         rowItems.forEach { appointment ->
-                            AppointmentCard(appointment, s, onComplete, onToggleSeen, onToggleReminderPaid, onDelete,
-                                onOpenPatient, Modifier.weight(1f))
+                            AppointmentCard(
+                                appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                                onDelete, onOpenPatient, Modifier.weight(1f)
+                            )
                         }
                         if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(dateAppointments, key = { it.id }) { appointment ->
-                    AppointmentCard(appointment, s, onComplete, onToggleSeen, onToggleReminderPaid, onDelete,
-                        onOpenPatient, Modifier.fillMaxWidth())
+                    AppointmentCard(
+                        appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                        onDelete, onOpenPatient, Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -803,30 +848,63 @@ private fun AppointmentCard(
     onOpenPatient: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp), modifier = modifier) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { onOpenPatient(appointment.patientCode) }, contentPadding = PaddingValues(0.dp)) {
-                Text(appointment.patientName, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { onOpenPatient(appointment.patientCode) }, contentPadding = PaddingValues(0.dp)) {
+                    Text(appointment.patientName, color = Navy, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                }
+                Text(appointment.time, color = Teal, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge)
             }
-            Text("${appointment.date}  •  ${appointment.time}")
-            Text("${s("code")}: ${appointment.patientCode}")
-            if (appointment.reason.isNotBlank()) Text("${s("reason")}: ${appointment.reason}")
-            Text("${s("status")}: ${statusLabel(s, appointment.status)}")
+            Text("${appointment.date}  ·  Patient ID: ${appointment.patientCode}",
+                color = Color(0xFF596574), style = MaterialTheme.typography.bodySmall)
+            if (appointment.reason.isNotBlank()) {
+                Text("Treatment: ${appointment.reason}", color = Navy, fontWeight = FontWeight.Medium)
+            }
+            if (appointment.performedToday.isNotBlank()) {
+                Text("Done today: ${appointment.performedToday}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (appointment.nextVisitPlan.isNotBlank()) {
+                Text("Next visit: ${appointment.nextVisitPlan}", style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Status: ${statusLabel(s, appointment.status)}",
+                color = if (appointment.status == "Completed") Teal else Navy,
+                fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AssistChip(onClick = { onToggleSeen(appointment) }, label = { Text(if (appointment.seen) "● Seen" else "○ Not seen") })
-                AssistChip(onClick = { onToggleReminderPaid(appointment) },
-                    label = { Text(if (appointment.reminderPaid) "● Reminder: Paid" else "○ Reminder: Unpaid") })
+                AssistChip(
+                    onClick = { onToggleSeen(appointment) },
+                    label = { Text(if (appointment.seen) "● Seen" else "○ Not seen") }
+                )
+                AssistChip(
+                    onClick = { onToggleReminderPaid(appointment) },
+                    label = { Text(if (appointment.reminderPaid) "● Reminder: Paid" else "○ Reminder: Unpaid") }
+                )
             }
-            Row {
-                if (appointment.status != "Completed") TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (appointment.status != "Completed") {
+                    TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
+                }
                 var confirmDelete by remember(appointment.id) { mutableStateOf(false) }
-                TextButton(onClick = { confirmDelete = true }) { Text(s("delete"), color = Color(0xFFB3261E)) }
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text(s("delete"), color = Color(0xFFB3261E))
+                }
                 if (confirmDelete) AlertDialog(
                     onDismissRequest = { confirmDelete = false },
                     title = { Text("Delete appointment?") },
                     text = { Text("This appointment will be removed. Continue?") },
-                    confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text("Delete") } },
-                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+                    confirmButton = {
+                        TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text("Delete") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                    }
                 )
             }
         }
