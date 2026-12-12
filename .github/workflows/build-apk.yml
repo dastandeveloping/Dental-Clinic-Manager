@@ -127,6 +127,16 @@ jobs:
             exit 1
           }
 
+          # Imports required by the interactive calendar day preview.
+          if ! grep -Fq 'import androidx.compose.foundation.combinedClickable' "$MAIN"; then
+            sed -i '/^import androidx\.compose\.foundation\.clickable$/a import androidx.compose.foundation.combinedClickable' "$MAIN"
+          fi
+          if ! grep -Fq 'import androidx.compose.ui.window.Popup' "$MAIN"; then
+            sed -i '/^import androidx\.compose\.ui\.unit\.dp$/a import androidx.compose.ui.window.Popup' "$MAIN"
+          fi
+          grep -Fq 'import androidx.compose.foundation.combinedClickable' "$MAIN"
+          grep -Fq 'import androidx.compose.ui.window.Popup' "$MAIN"
+
           echo "Applying separate List/Grid/Calendar appointment views and profile next-visit section."
           BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
           python3 - "$MAIN" "$BRANCH_MAIN" <<'PY'
