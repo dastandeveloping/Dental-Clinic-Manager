@@ -161,13 +161,22 @@ jobs:
 
           # Merge the matching card renderer so narrow Grid cards keep time on one line.
           card_start = "private fun AppointmentCard("
-          card_end = chr(10) + "@OptIn(ExperimentalMaterial3Api::class)" + chr(10) + "private fun PaymentPage("
           def extract_card(source):
               a = source.find(card_start)
-              b = source.find(card_end, a + len(card_start))
-              if a < 0 or b < 0:
-                  raise SystemExit("Could not locate AppointmentCard block.")
-              return source[a:b]
+              if a < 0:
+                  raise SystemExit("Could not locate AppointmentCard block start.")
+              # Find the next top-level composable declaration rather than assuming
+              # PaymentPage immediately follows; source archives may order pages differently.
+              candidates = [
+                  pos for marker in (
+                      chr(10) + "@Composable" + chr(10) + "private fun ",
+                      chr(10) + "@OptIn(",
+                  )
+                  if (pos := source.find(marker, a + len(card_start))) >= 0
+              ]
+              if not candidates:
+                  raise SystemExit("Could not locate the declaration following AppointmentCard.")
+              return source[a:min(candidates)]
           new_card = extract_card(branch_source)
           old_card = extract_card(target_source)
           if "widthIn(min = 54.dp)" not in new_card or "softWrap = false" not in new_card:
