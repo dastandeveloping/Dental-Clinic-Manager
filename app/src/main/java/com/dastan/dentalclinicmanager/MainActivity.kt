@@ -229,7 +229,13 @@ private fun ClinicApp() {
                             onComplete = { scope.launch { dao.updateAppointmentStatus(it.id, "Completed") } },
                             onToggleSeen = { item -> scope.launch { dao.updateAppointmentSeen(item.id, !item.seen) } },
                             onToggleReminderPaid = { item -> scope.launch { dao.updateAppointmentReminderPaid(item.id, !item.reminderPaid) } },
-                            onDelete = { scope.launch { dao.deleteAppointment(it.id) } }
+                            onDelete = { scope.launch { dao.deleteAppointment(it.id) } },
+                            onOpenPatient = { code ->
+                                patients.firstOrNull { it.code == code }?.let { patient ->
+                                    selectedPatient = patient
+                                    screen = "patientDetail"
+                                }
+                            }
                         )
                         "payments" -> PaymentPage(strings, payments)
                     }
@@ -538,9 +544,20 @@ private fun PatientProfilePage(
             if (patient.medicalHistory.isNotBlank()) Text("${s("history")}: ${patient.medicalHistory}")
             if (patient.notes.isNotBlank()) Text("${s("notes")}: ${patient.notes}")
         } }
-        item { ProfileSection("Visits (${appointments.size})") {
+        item { ProfileSection("Next appointment") {
+            val upcoming = appointments.filter { it.date >= SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) && it.status != "Completed" }
+                .sortedWith(compareBy<Appointment> { it.date }.thenBy { it.time }).firstOrNull()
+            if (upcoming == null) Text("No upcoming appointment.")
+            else {
+                Text("${upcoming.date} • ${upcoming.time}", color = Navy, fontWeight = FontWeight.Bold)
+                if (upcoming.reason.isNotBlank()) Text(upcoming.reason)
+                Text("Status: ${upcoming.status}")
+            }
+        } }
+        item { ProfileSection("Visit history (${appointments.size})") {
             if (appointments.isEmpty()) Text("No visits recorded.")
-            appointments.forEach { Text("${it.date} • ${it.time} — ${it.reason} (${it.status})") }
+            appointments.sortedWith(compareByDescending<Appointment> { it.date }.thenByDescending { it.time })
+                .forEach { Text("${it.date} • ${it.time} — ${it.reason} (${it.status})") }
         } }
         item { ProfileSection("Treatment plans (${treatments.size})") {
             if (treatments.isEmpty()) Text("No treatment plans recorded.")
@@ -683,6 +700,7 @@ private fun ProfileSection(title: String, content: @Composable ColumnScope.() ->
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppointmentPage(
     s: (String) -> String,
@@ -691,50 +709,125 @@ private fun AppointmentPage(
     onComplete: (Appointment) -> Unit,
     onToggleSeen: (Appointment) -> Unit,
     onToggleReminderPaid: (Appointment) -> Unit,
-    onDelete: (Appointment) -> Unit
+    onDelete: (Appointment) -> Unit,
+    onOpenPatient: (String) -> Unit
 ) {
-    PageHeader(s("appointments"), s("addAppointment"), onAdd)
-    if (appointments.isEmpty()) EmptyMessage(s("emptyAppointments"))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(appointments, key = { it.id }) { appointment ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text(appointment.patientName, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("${appointment.date}  •  ${appointment.time}")
-                    Text("${s("code")}: ${appointment.patientCode}")
-                    if (appointment.reason.isNotBlank()) Text("${s("reason")}: ${appointment.reason}")
-                    Text("${s("status")}: ${statusLabel(s, appointment.status)}")
+    var view by remember { mutableStateOf("list") }
+    var query by remember { mutableStateOf("") }
+    var selectedDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    val dateAppointments = appointments.filter { it.date == if (view == "calendar") selectedDate else today }
+        .filter { item ->
+            val q = query.trim()
+            q.isBlank() || item.patientName.contains(q, true) || item.patientCode.contains(q, true)
+                || item.reason.contains(q, true)
+        }.sortedWith(compareBy<Appointment> { it.date }.thenBy { it.time })
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(s("appointments"), style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+            Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Text("＋  ${s("addAppointment")}")
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("list" to "☷\nList", "grid" to "▦\nGrid", "calendar" to "▣\nCalendar").forEach { (key, label) ->
+                val selected = view == key
+                OutlinedButton(
+                    onClick = { view = key },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (selected) Navy else Color.White,
+                        contentColor = if (selected) Color.White else Navy
+                    )
+                ) { Text(label, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            }
+        }
+        OutlinedTextField(
+            value = query, onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Search appointments") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") }
+        )
+        if (view == "calendar") {
+            val initialMillis = remember {
+                runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDate)?.time }.getOrNull()
+            }
+            val dateState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+            LaunchedEffect(dateState.selectedDateMillis) {
+                dateState.selectedDateMillis?.let { millis ->
+                    selectedDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+                }
+            }
+            DatePicker(state = dateState, modifier = Modifier.fillMaxWidth(), title = {
+                Text("Select appointment date", Modifier.padding(start = 24.dp, top = 16.dp))
+            })
+            Text("Appointments on $selectedDate", color = Navy, fontWeight = FontWeight.Bold)
+        } else {
+            Text("Today's appointments · $today", color = Navy, fontWeight = FontWeight.SemiBold)
+        }
+        if (dateAppointments.isEmpty()) {
+            EmptyMessage(if (query.isBlank()) "No appointments for this date." else "No matching appointments.")
+        } else if (view == "grid") {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                dateAppointments.chunked(2).forEach { rowItems ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(
-                            onClick = { onToggleSeen(appointment) },
-                            label = { Text(if (appointment.seen) "● Seen" else "○ Not seen") }
-                        )
-                        AssistChip(
-                            onClick = { onToggleReminderPaid(appointment) },
-                            label = { Text(if (appointment.reminderPaid) "● Reminder: Paid" else "○ Reminder: Unpaid") },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = if (appointment.reminderPaid) Color(0xFFE4F4EA) else Color(0xFFF3F0E9),
-                                labelColor = if (appointment.reminderPaid) Color(0xFF167447) else Color(0xFF665C4E)
-                            )
-                        )
-                    }
-                    Row {
-                        if (appointment.status != "Completed") {
-                            TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
+                        rowItems.forEach { appointment ->
+                            AppointmentCard(appointment, s, onComplete, onToggleSeen, onToggleReminderPaid, onDelete,
+                                onOpenPatient, Modifier.weight(1f))
                         }
-                        var confirmDelete by remember(appointment.id) { mutableStateOf(false) }
-                        TextButton(onClick = { confirmDelete = true }) { Text(s("delete"), color = Color(0xFFB3261E)) }
-                        if (confirmDelete) {
-                            AlertDialog(
-                                onDismissRequest = { confirmDelete = false },
-                                title = { Text("Delete appointment?") },
-                                text = { Text("This appointment will be removed. Continue?") },
-                                confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text("Delete") } },
-                                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
-                            )
-                        }
+                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(dateAppointments, key = { it.id }) { appointment ->
+                    AppointmentCard(appointment, s, onComplete, onToggleSeen, onToggleReminderPaid, onDelete,
+                        onOpenPatient, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppointmentCard(
+    appointment: Appointment,
+    s: (String) -> String,
+    onComplete: (Appointment) -> Unit,
+    onToggleSeen: (Appointment) -> Unit,
+    onToggleReminderPaid: (Appointment) -> Unit,
+    onDelete: (Appointment) -> Unit,
+    onOpenPatient: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp), modifier = modifier) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { onOpenPatient(appointment.patientCode) }, contentPadding = PaddingValues(0.dp)) {
+                Text(appointment.patientName, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            }
+            Text("${appointment.date}  •  ${appointment.time}")
+            Text("${s("code")}: ${appointment.patientCode}")
+            if (appointment.reason.isNotBlank()) Text("${s("reason")}: ${appointment.reason}")
+            Text("${s("status")}: ${statusLabel(s, appointment.status)}")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AssistChip(onClick = { onToggleSeen(appointment) }, label = { Text(if (appointment.seen) "● Seen" else "○ Not seen") })
+                AssistChip(onClick = { onToggleReminderPaid(appointment) },
+                    label = { Text(if (appointment.reminderPaid) "● Reminder: Paid" else "○ Reminder: Unpaid") })
+            }
+            Row {
+                if (appointment.status != "Completed") TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
+                var confirmDelete by remember(appointment.id) { mutableStateOf(false) }
+                TextButton(onClick = { confirmDelete = true }) { Text(s("delete"), color = Color(0xFFB3261E)) }
+                if (confirmDelete) AlertDialog(
+                    onDismissRequest = { confirmDelete = false },
+                    title = { Text("Delete appointment?") },
+                    text = { Text("This appointment will be removed. Continue?") },
+                    confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text("Delete") } },
+                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+                )
             }
         }
     }
