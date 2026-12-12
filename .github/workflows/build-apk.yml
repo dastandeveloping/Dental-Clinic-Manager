@@ -125,8 +125,8 @@ jobs:
           branch_source = pathlib.Path(sys.argv[2]).read_text()
           target_source = target.read_text()
 
-          page_start = "@OptIn(ExperimentalMaterial3Api::class)\\n@Composable\\nprivate fun AppointmentPage("
-          page_end = "\\n@OptIn(ExperimentalMaterial3Api::class)\\n@Composable\\nprivate fun PaymentPage("
+          page_start = "@OptIn(ExperimentalMaterial3Api::class)" + chr(10) + "@Composable" + chr(10) + "private fun AppointmentPage("
+          page_end = chr(10) + "@OptIn(ExperimentalMaterial3Api::class)" + chr(10) + "@Composable" + chr(10) + "private fun PaymentPage("
           def extract(source, start, end):
               a = source.find(start)
               b = source.find(end, a + len(start))
