@@ -117,6 +117,16 @@ jobs:
             exit 1
           }
 
+          # AppointmentPage is copied from the branch into the ZIP project.
+          # Its imports must be merged separately because the function block excludes imports.
+          if ! grep -Fq 'import androidx.compose.foundation.background' "$MAIN"; then
+            sed -i '/^import androidx\.compose\.foundation\.clickable$/a import androidx.compose.foundation.background' "$MAIN"
+          fi
+          grep -Fq 'import androidx.compose.foundation.background' "$MAIN" || {
+            echo "::error::Compose background import missing after source merge."
+            exit 1
+          }
+
           echo "Applying separate List/Grid/Calendar appointment views and profile next-visit section."
           BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
           python3 - "$MAIN" "$BRANCH_MAIN" <<'PY'
