@@ -1059,20 +1059,7 @@ private fun AppointmentDialog(
     var reason by remember { mutableStateOf("") }
     var performed by remember { mutableStateOf("") }
     var nextPlan by remember { mutableStateOf("") }
-    var patientSearch by remember { mutableStateOf("") }
-    val matchingPatients = remember(patientSearch, patients) {
-        val q = patientSearch.trim()
-        if (q.isBlank()) patients else {
-            val digits = q.filter { it.isDigit() }
-            patients.filter { patient ->
-                patient.name.contains(q, ignoreCase = true) ||
-                    patient.code.contains(q, ignoreCase = true) ||
-                    (digits.isNotEmpty() && listOf(patient.phone, patient.phone2).any { phone ->
-                        phone.filter { it.isDigit() }.contains(digits)
-                    })
-            }
-        }
-    }
+    var expanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(s("addAppointment")) },
@@ -1081,25 +1068,24 @@ private fun AppointmentDialog(
                 if (patients.isEmpty()) {
                     Text("Register a patient before booking an appointment.")
                 } else {
-                    OutlinedTextField(
-                        value = patientSearch,
-                        onValueChange = { patientSearch = it },
-                        label = { Text("Search patient name, code or phone") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(if (selectedName.isBlank()) "Select a patient" else "Selected: $selectedName", color = Navy, fontWeight = FontWeight.SemiBold)
-                    if (matchingPatients.isEmpty()) {
-                        Text("No matching patients found.")
-                    } else {
-                        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            items(matchingPatients, key = { it.code }) { patient ->
-                                TextButton(
-                                    onClick = { selectedName = patient.name; selectedCode = patient.code },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("${patient.name}  ·  ${patient.code}", modifier = Modifier.fillMaxWidth(), color = if (selectedCode == patient.code) Teal else Navy)
-                                }
+                    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                        OutlinedTextField(
+                            value = selectedName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(s("choosePatient")) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            patients.forEach { patient ->
+                                DropdownMenuItem(
+                                    text = { Text(patient.name) },
+                                    onClick = {
+                                        selectedName = patient.name
+                                        selectedCode = patient.code
+                                        expanded = false
+                                    }
+                                )
                             }
                         }
                     }
