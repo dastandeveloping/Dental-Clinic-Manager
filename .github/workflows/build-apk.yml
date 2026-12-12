@@ -117,30 +117,59 @@ jobs:
             exit 1
           }
 
-          echo "Applying searchable patient picker to appointment dialog."
+          echo "Applying separate List/Grid/Calendar appointment views and profile next-visit section."
           BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
           python3 - "$MAIN" "$BRANCH_MAIN" <<'PY'
           import pathlib, sys
           target = pathlib.Path(sys.argv[1])
           branch_source = pathlib.Path(sys.argv[2]).read_text()
           target_source = target.read_text()
-          start = "@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nprivate fun AppointmentDialog("
-          end = "\n@Composable\nprivate fun PaymentDialog("
-          def extract(source):
+
+          page_start = "@OptIn(ExperimentalMaterial3Api::class)\\n@Composable\\nprivate fun AppointmentPage("
+          page_end = "\\n@OptIn(ExperimentalMaterial3Api::class)\\n@Composable\\nprivate fun PaymentPage("
+          def extract(source, start, end):
               a = source.find(start)
               b = source.find(end, a + len(start))
               if a < 0 or b < 0:
-                  raise SystemExit("Could not locate AppointmentDialog boundaries.")
+                  raise SystemExit("Could not locate source block: " + start[:50])
               return source[a:b]
-          new_dialog = extract(branch_source)
-          old_dialog = extract(target_source)
-          if "Search patient name, code or phone" not in new_dialog:
-              raise SystemExit("Branch AppointmentDialog does not contain searchable picker.")
-          target.write_text(target_source.replace(old_dialog, new_dialog, 1))
-          print("PASS: searchable appointment patient picker applied to APK source")
+          new_page = extract(branch_source, page_start, page_end)
+          old_page = extract(target_source, page_start, page_end)
+          if "AppointmentCard(" not in new_page or '"calendar"' not in new_page:
+              raise SystemExit("New appointment views are incomplete.")
+          target_source = target_source.replace(old_page, new_page, 1)
+
+          visit_old = '''item { ProfileSection("Visits (${appointments.size})") {
+                      if (appointments.isEmpty()) Text("No visits recorded.")
+                      appointments.forEach { Text("${it.date} • ${it.time} — ${it.reason} (${it.status})") }
+                  } }'''
+          visit_new = '''item { ProfileSection("Next appointment") {
+                      val upcoming = appointments.filter { it.date >= SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) && it.status != "Completed" }
+                          .sortedWith(compareBy<Appointment> { it.date }.thenBy { it.time }).firstOrNull()
+                      if (upcoming == null) Text("No upcoming appointment.")
+                      else {
+                          Text("${upcoming.date} • ${upcoming.time}", color = Navy, fontWeight = FontWeight.Bold)
+                          if (upcoming.reason.isNotBlank()) Text(upcoming.reason)
+                          Text("Status: ${upcoming.status}")
+                      }
+                  } }
+                  item { ProfileSection("Visit history (${appointments.size})") {
+                      if (appointments.isEmpty()) Text("No visits recorded.")
+                      appointments.sortedWith(compareByDescending<Appointment> { it.date }.thenByDescending { it.time })
+                          .forEach { Text("${it.date} • ${it.time} — ${it.reason} (${it.status})") }
+                  } }'''
+          if visit_old not in target_source:
+              raise SystemExit("Could not locate patient profile visit section in ZIP source.")
+          target_source = target_source.replace(visit_old, visit_new, 1)
+          target.write_text(target_source)
+          print("PASS: separate appointment views and patient next-appointment panel applied")
           PY
-          grep -Fq 'Search patient name, code or phone' "$MAIN" || {
-            echo "::error::Searchable appointment patient picker missing from APK source."
+          grep -Fq 'private fun AppointmentCard(' "$MAIN" || {
+            echo "::error::Appointment grid/list card renderer missing."
+            exit 1
+          }
+          grep -Fq 'ProfileSection("Next appointment")' "$MAIN" || {
+            echo "::error::Patient next appointment panel missing."
             exit 1
           }
 
