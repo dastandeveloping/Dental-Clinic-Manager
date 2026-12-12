@@ -897,56 +897,58 @@ private fun AppointmentPage(
                 item {
                     Text("Appointments on $selectedDate · ${dateAppointments.size}", color = Navy, fontWeight = FontWeight.Bold)
                 }
-                if (dateAppointments.isEmpty()) {
-                    item { EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.") }
-                } else {
+                if (view != "calendar") {
+            if (dateAppointments.isEmpty()) {
+                        item { EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.") }
+                    } else {
+                        items(dateAppointments, key = { it.id }) { appointment ->
+                            AppointmentCard(
+                                appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                                onDelete, onOpenPatient, Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Today · $today", color = Navy, fontWeight = FontWeight.Bold)
+                    Text("${dateAppointments.size} appointments", color = Teal, fontWeight = FontWeight.SemiBold)
+                }
+            }
+    
+            if (dateAppointments.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.")
+                }
+            } else if (view == "grid") {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    dateAppointments.chunked(2).forEach { rowItems ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { appointment ->
+                                AppointmentCard(
+                                    appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                                    onDelete, onOpenPatient, Modifier.weight(1f)
+                                )
+                            }
+                            if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     items(dateAppointments, key = { it.id }) { appointment ->
                         AppointmentCard(
                             appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
                             onDelete, onOpenPatient, Modifier.fillMaxWidth()
                         )
                     }
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Today · $today", color = Navy, fontWeight = FontWeight.Bold)
-                Text("${dateAppointments.size} appointments", color = Teal, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        if (dateAppointments.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.")
-            }
-        } else if (view == "grid") {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                dateAppointments.chunked(2).forEach { rowItems ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowItems.forEach { appointment ->
-                            AppointmentCard(
-                                appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                                onDelete, onOpenPatient, Modifier.weight(1f)
-                            )
-                        }
-                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        } else {
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(dateAppointments, key = { it.id }) { appointment ->
-                    AppointmentCard(
-                        appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                        onDelete, onOpenPatient, Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
