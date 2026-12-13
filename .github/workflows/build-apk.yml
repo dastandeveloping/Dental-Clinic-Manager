@@ -164,7 +164,11 @@ jobs:
           def extract_card(source):
               a = source.find(card_start)
               if a < 0:
-                  raise SystemExit("Could not locate AppointmentCard block start.")
+                  print("DIAGNOSTIC: appointment-related declarations in extracted ZIP source:")
+                  for number, line in enumerate(source.splitlines(), 1):
+                      if "appointment" in line.lower() or ("fun " in line and "Card" in line):
+                          print(f"{number}: {line[:240]}")
+                  raise SystemExit("Could not locate AppointmentCard block start; declaration list printed above.")
               # Find the next top-level composable declaration rather than assuming
               # PaymentPage immediately follows; source archives may order pages differently.
               candidates = [
