@@ -182,10 +182,24 @@ jobs:
                   raise SystemExit("Could not locate the declaration following AppointmentCard.")
               return source[a:min(candidates)]
           new_card = extract_card(branch_source)
-          old_card = extract_card(target_source)
           if "widthIn(min = 54.dp)" not in new_card or "softWrap = false" not in new_card:
               raise SystemExit("Responsive appointment card time layout is missing.")
-          target_source = target_source.replace(old_card, new_card, 1)
+          if card_start in target_source:
+              old_card = extract_card(target_source)
+              target_source = target_source.replace(old_card, new_card, 1)
+          else:
+              # The Step 5 foundation renders appointment details inline inside AppointmentPage.
+              # It has no reusable AppointmentCard declaration, so add the branch card renderer
+              # immediately after the newly merged AppointmentPage instead of searching for one.
+              page_end = new_page.rstrip()
+              if page_end not in target_source:
+                  raise SystemExit("Merged AppointmentPage block not found before inserting card renderer.")
+              target_source = target_source.replace(
+                  page_end,
+                  page_end + chr(10) + chr(10) + "@Composable" + chr(10) + new_card.rstrip(),
+                  1
+              )
+              print("PASS: inserted AppointmentCard renderer; Step 5 foundation had inline cards.")
 
           dialog_start = "private fun AppointmentDialog("
           dialog_end = chr(10) + "@Composable" + chr(10) + "private fun PaymentDialog("
