@@ -152,7 +152,7 @@ jobs:
               b = source.find(page_end, a + len(page_start))
               if a < 0 or b < 0:
                   raise SystemExit("Could not locate AppointmentPage block.")
-              return "@OptIn(ExperimentalMaterial3Api::class)" + chr(10) + source[a:b]
+              return "@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)" + chr(10) + source[a:b]
           new_page = extract(branch_source)
           old_page = extract(target_source)
           if "AppointmentCard(" not in new_page or '"calendar"' not in new_page:
