@@ -712,7 +712,7 @@ private fun ProfileSection(title: String, content: @Composable ColumnScope.() ->
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun AppointmentPage(
     s: (String) -> String,
