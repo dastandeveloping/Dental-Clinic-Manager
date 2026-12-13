@@ -159,6 +159,25 @@ jobs:
               raise SystemExit("New appointment views are incomplete.")
           target_source = target_source.replace(old_page, new_page, 1)
 
+          # Merge the actual navigation route too; replacing only the composable can leave
+          # the older screen connected while the new AppointmentPage remains unused.
+          route_start = '"appointments" -> AppointmentPage('
+          route_end = '"payments" -> PaymentPage('
+          def extract_appointment_route(source):
+              a = source.find(route_start)
+              b = source.find(route_end, a + len(route_start))
+              if a < 0 or b < 0:
+                  raise SystemExit("Could not locate appointments navigation route.")
+              return source[a:b]
+          new_route = extract_appointment_route(branch_source)
+          old_route = extract_appointment_route(target_source)
+          if "onOpenPatient" not in new_route or "onDelete" not in new_route:
+              raise SystemExit("Branch appointments navigation route is incomplete.")
+          target_source = target_source.replace(old_route, new_route, 1)
+          if target_source.count(route_start) != 1:
+              raise SystemExit("Expected exactly one active appointments navigation route.")
+          print("PASS: branch AppointmentPage navigation route merged")
+
           # Merge the matching card renderer so narrow Grid cards keep time on one line.
           card_start = "private fun AppointmentCard("
           def extract_card(source):
@@ -329,6 +348,26 @@ jobs:
             exit 1
           }
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+
+      - name: Verify appointment views in compiled APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          DEX_DIR="$RUNNER_TEMP/apk-dex-check"
+          mkdir -p "$DEX_DIR"
+          unzip -q "$APK" 'classes*.dex' -d "$DEX_DIR"
+          DEX_TEXT="$RUNNER_TEMP/apk-dex-strings.txt"
+          find "$DEX_DIR" -name 'classes*.dex' -print0 | while IFS= read -r -d '' dex; do
+            strings "$dex"
+          done > "$DEX_TEXT"
+          for marker in "List view" "Grid view" "Calendar view" "daily_list_v2"; do
+            if ! grep -Fq "$marker" "$DEX_TEXT"; then
+              echo "::error::Compiled APK is missing appointment view marker: $marker"
+              exit 1
+            fi
+            echo "PASS compiled APK marker: $marker"
+          done
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
