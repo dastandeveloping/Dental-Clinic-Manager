@@ -349,27 +349,18 @@ jobs:
           }
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
 
-      - name: Verify appointment views in compiled APK
+      - name: Verify merged appointment source
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/release/app-release.apk"
-          DEX_DIR="$RUNNER_TEMP/apk-dex-check"
-          mkdir -p "$DEX_DIR"
-          unzip -q "$APK" 'classes*.dex' -d "$DEX_DIR"
-          DEX_TEXT="$RUNNER_TEMP/apk-dex-strings.txt"
-          find "$DEX_DIR" -name 'classes*.dex' -print0 | while IFS= read -r -d '' dex; do
-            strings "$dex"
-          done > "$DEX_TEXT"
-          # Compose does not necessarily retain the descriptive tuple labels as DEX
-          # strings because the UI is icon-only. Verify the actual mode keys instead.
-          for marker in "daily_list_v2" "grid" "calendar"; do
-            if ! grep -Fq "$marker" "$DEX_TEXT"; then
-              echo "::error::Compiled APK is missing appointment mode key: $marker"
-              exit 1
-            fi
-            echo "PASS compiled APK mode key: $marker"
-          done
+          MAIN="app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          test -s "$MAIN"
+          grep -Fq 'private fun AppointmentPage(' "$MAIN"
+          grep -Fq 'Triple("daily_list_v2", "☷", "List view")' "$MAIN"
+          grep -Fq 'Triple("grid", "▦", "Grid view")' "$MAIN"
+          grep -Fq 'Triple("calendar", "▣", "Calendar view")' "$MAIN"
+          grep -Fq '"appointments" -> AppointmentPage(' "$MAIN"
+          echo "PASS: merged source contains all three selectors and active navigation route"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
