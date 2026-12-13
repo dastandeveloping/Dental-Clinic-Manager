@@ -361,12 +361,12 @@ jobs:
               raise SystemExit(f"FAIL: merged source file does not exist: {path}")
           source = path.read_text(encoding="utf-8")
           checks = {
-              "AppointmentPage composable exists": r"private\\s+fun\\s+AppointmentPage\\s*\\(",
-              "List mode is the default": r'mutableStateOf\\(\\s*"daily_list_v2"\\s*\\)',
-              "List selector exists": r'Triple\\(\\s*"daily_list_v2"\\s*,',
-              "Grid selector exists": r'Triple\\(\\s*"grid"\\s*,',
-              "Calendar selector exists": r'Triple\\(\\s*"calendar"\\s*,',
-              "Appointments route calls AppointmentPage": r'"appointments"\\s*->\\s*AppointmentPage\\s*\\(',
+              "AppointmentPage composable exists": r"private\s+fun\s+AppointmentPage\s*\(",
+              "List mode is the default": r'mutableStateOf\(\s*"daily_list_v2"\s*\)',
+              "List selector exists": r'Triple\(\s*"daily_list_v2"\s*,',
+              "Grid selector exists": r'Triple\(\s*"grid"\s*,',
+              "Calendar selector exists": r'Triple\(\s*"calendar"\s*,',
+              "Appointments route calls AppointmentPage": r'"appointments"\s*->\s*AppointmentPage\s*\(',
           }
           failed = []
           for label, pattern in checks.items():
