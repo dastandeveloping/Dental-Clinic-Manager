@@ -147,17 +147,38 @@ jobs:
 
           page_start = "@Composable" + chr(10) + "private fun AppointmentPage("
           page_end = chr(10) + "@Composable" + chr(10) + "private fun PaymentPage("
-          def extract(source):
+          def locate_page_block(source, label):
               a = source.find(page_start)
               b = source.find(page_end, a + len(page_start))
               if a < 0 or b < 0:
-                  raise SystemExit("Could not locate AppointmentPage block.")
-              return "@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)" + chr(10) + source[a:b]
-          new_page = extract(branch_source)
-          old_page = extract(target_source)
+                  raise SystemExit(f"Could not locate {label} AppointmentPage block.")
+              # Include an immediately preceding @OptIn annotation, when present.
+              line_start = source.rfind(chr(10), 0, a) + 1
+              previous_end = line_start - 1
+              previous_start = source.rfind(chr(10), 0, previous_end) + 1
+              if source[previous_start:previous_end].strip().startswith("@OptIn("):
+                  a = previous_start
+              return a, b
+
+          branch_start, branch_end = locate_page_block(branch_source, "branch")
+          target_start, target_end = locate_page_block(target_source, "ZIP")
+          new_page = branch_source[branch_start:branch_end]
           if "AppointmentCard(" not in new_page or '"calendar"' not in new_page:
               raise SystemExit("New appointment views are incomplete.")
-          target_source = target_source.replace(old_page, new_page, 1)
+          # Replace by exact source offsets. Do not synthesize a prefix into the
+          # old text: doing so makes string replacement silently miss the ZIP block.
+          target_source = target_source[:target_start] + new_page + target_source[target_end:]
+
+          required_appointment_markers = (
+              'var view by remember { mutableStateOf("daily_list_v2") }',
+              'Triple("daily_list_v2", "☷", "List view")',
+              'Triple("grid", "▦", "Grid view")',
+              'Triple("calendar", "▣", "Calendar view")',
+          )
+          missing_appointment_markers = [marker for marker in required_appointment_markers if marker not in target_source]
+          if missing_appointment_markers:
+              raise SystemExit("AppointmentPage merge failed; missing required controls: " + repr(missing_appointment_markers))
+          print("PASS: exact AppointmentPage source replacement includes List, Grid, and Calendar controls")
 
           # Merge the actual navigation route too; replacing only the composable can leave
           # the older screen connected while the new AppointmentPage remains unused.
@@ -355,32 +376,37 @@ jobs:
           set -euo pipefail
           MAIN="app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
           python3 - "$MAIN" <<'PY'
-          import pathlib, re, sys
+          import pathlib, sys
           path = pathlib.Path(sys.argv[1])
           if not path.is_file():
               raise SystemExit(f"FAIL: merged source file does not exist: {path}")
           source = path.read_text(encoding="utf-8")
-          checks = {
-              "AppointmentPage composable exists": r"private\s+fun\s+AppointmentPage\s*\(",
-              "List mode is the default": r'mutableStateOf\(\s*"daily_list_v2"\s*\)',
-              "List selector exists": r'Triple\(\s*"daily_list_v2"\s*,',
-              "Grid selector exists": r'Triple\(\s*"grid"\s*,',
-              "Calendar selector exists": r'Triple\(\s*"calendar"\s*,',
-              "Appointments route calls AppointmentPage": r'"appointments"\s*->\s*AppointmentPage\s*\(',
-          }
+          checks = (
+              ("AppointmentPage composable exists", "private fun AppointmentPage("),
+              ("List mode is the default", 'var view by remember { mutableStateOf("daily_list_v2") }'),
+              ("List selector exists", 'Triple("daily_list_v2", "☷", "List view")'),
+              ("Grid selector exists", 'Triple("grid", "▦", "Grid view")'),
+              ("Calendar selector exists", 'Triple("calendar", "▣", "Calendar view")'),
+              ("Appointments route calls AppointmentPage", '"appointments" -> AppointmentPage('),
+          )
           failed = []
-          for label, pattern in checks.items():
-              if re.search(pattern, source):
+          for label, marker in checks:
+              if marker in source:
                   print(f"PASS: {label}")
               else:
                   print(f"FAIL: {label}")
                   failed.append(label)
+          page_pos = source.find("private fun AppointmentPage(")
+          list_pos = source.find('Triple("daily_list_v2", "☷", "List view")', page_pos)
+          search_pos = source.find("OutlinedTextField(", page_pos)
+          if page_pos >= 0 and list_pos > page_pos and search_pos > list_pos:
+              print("PASS: view selectors appear before the appointment search field")
+          else:
+              print("FAIL: selector row is missing or not above search")
+              failed.append("selector row position")
           if failed:
               print(f"Source inspected: {path.resolve()}")
-              print("Appointment-related lines:")
-              for number, line in enumerate(source.splitlines(), 1):
-                  if "AppointmentPage" in line or "daily_list_v2" in line or '"grid"' in line or '"calendar"' in line:
-                      print(f"{number}: {line.strip()}")
+              print(f"Failed checks: {failed}")
               raise SystemExit(f"{len(failed)} appointment source check(s) failed.")
           print("PASS: all appointment source checks passed.")
           PY
