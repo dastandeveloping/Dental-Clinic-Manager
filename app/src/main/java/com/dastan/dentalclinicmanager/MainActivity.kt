@@ -731,6 +731,7 @@ private fun AppointmentPage(
     var expandedDate by remember { mutableStateOf<String?>(null) }
     var datePickerReturnView by remember { mutableStateOf("daily_list_v2") }
     var returnAfterDatePick by remember { mutableStateOf(false) }
+    var showAppointmentDatePicker by remember { mutableStateOf(false) }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     var displayedYear by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) }
@@ -803,6 +804,26 @@ private fun AppointmentPage(
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search appointments") },
             shape = RoundedCornerShape(12.dp)
         )
+
+        // Compact date selector shared by List, Grid and Calendar views.
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(if (selectedDate == today) "Today" else selectedDate,
+                    color = Navy, fontWeight = FontWeight.Bold)
+                Text("${dateAppointments.size} appointments",
+                    color = Teal, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(
+                onClick = { showAppointmentDatePicker = true },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text("▦  Choose date")
+            }
+        }
 
         if (view == "calendar") {
             val monthLabel = remember(displayedYear, displayedMonth) {
@@ -958,27 +979,6 @@ private fun AppointmentPage(
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        "${if (selectedDate == today) "Today" else selectedDate} · $selectedDate",
-                        modifier = Modifier.clickable {
-                            datePickerReturnView = view
-                            returnAfterDatePick = true
-                            val dateParts = selectedDate.split("-")
-                            if (dateParts.size == 3) {
-                                displayedYear = dateParts[0].toIntOrNull()
-                                    ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                                displayedMonth = (dateParts[1].toIntOrNull() ?: 1) - 1
-                            }
-                            view = "calendar"
-                        },
-                        color = Navy,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text("${dateAppointments.size} appointments", color = Teal, fontWeight = FontWeight.SemiBold)
-                }
-    
             if (dateAppointments.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.")
@@ -1013,6 +1013,43 @@ private fun AppointmentPage(
                     }
                 }
             }
+        }
+    }
+
+    if (showAppointmentDatePicker) {
+        val initialMillis = runCatching {
+            val parts = selectedDate.split("-").map { it.toInt() }
+            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"), Locale.US).apply {
+                clear()
+                set(parts[0], parts[1] - 1, parts[2], 12, 0, 0)
+            }.timeInMillis
+        }.getOrElse { System.currentTimeMillis() }
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showAppointmentDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val utcCalendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"), Locale.US).apply {
+                            timeInMillis = millis
+                        }
+                        selectedDate = String.format(
+                            Locale.US, "%04d-%02d-%02d",
+                            utcCalendar.get(java.util.Calendar.YEAR),
+                            utcCalendar.get(java.util.Calendar.MONTH) + 1,
+                            utcCalendar.get(java.util.Calendar.DAY_OF_MONTH)
+                        )
+                        displayedYear = utcCalendar.get(java.util.Calendar.YEAR)
+                        displayedMonth = utcCalendar.get(java.util.Calendar.MONTH)
+                    }
+                    showAppointmentDatePicker = false
+                }) { Text("Show appointments") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAppointmentDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = pickerState)
         }
     }
 
