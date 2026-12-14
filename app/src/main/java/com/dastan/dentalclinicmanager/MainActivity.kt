@@ -729,10 +729,12 @@ private fun AppointmentPage(
     var query by remember { mutableStateOf("") }
     var selectedDate by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var expandedDate by remember { mutableStateOf<String?>(null) }
+    var datePickerReturnView by remember { mutableStateOf("daily_list_v2") }
+    var returnAfterDatePick by remember { mutableStateOf(false) }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     var displayedYear by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) }
-    val activeDate = if (view == "calendar") selectedDate else today
+    val activeDate = selectedDate
     val dateAppointments = appointments
         .filter { it.date == activeDate }
         .filter { item ->
@@ -771,7 +773,7 @@ private fun AppointmentPage(
             ).forEach { (key, symbol, description) ->
                 val selected = view == key
                 androidx.compose.material3.Surface(
-                    onClick = { view = key },
+                    onClick = { returnAfterDatePick = false; view = key },
                     modifier = Modifier.size(54.dp),
                     shape = RoundedCornerShape(14.dp),
                     color = if (selected) Color(0xFFE9DDF5) else Color.Transparent,
@@ -869,6 +871,10 @@ private fun AppointmentPage(
                                 displayedYear = c.get(java.util.Calendar.YEAR)
                                 displayedMonth = c.get(java.util.Calendar.MONTH)
                                 selectedDate = today
+                                if (returnAfterDatePick) {
+                                    view = datePickerReturnView
+                                    returnAfterDatePick = false
+                                }
                             }) { Text("Today", color = Navy, fontWeight = FontWeight.SemiBold) }
                         }
                     }
@@ -891,7 +897,15 @@ private fun AppointmentPage(
                             Card(
                                 modifier = Modifier.weight(1f).heightIn(min = 76.dp).combinedClickable(
                                     enabled = day != null,
-                                    onClick = { if (dateString != null) selectedDate = dateString },
+                                    onClick = {
+                                        if (dateString != null) {
+                                            selectedDate = dateString
+                                            if (returnAfterDatePick) {
+                                                view = datePickerReturnView
+                                                returnAfterDatePick = false
+                                            }
+                                        }
+                                    },
                                     onLongClick = { if (dateString != null) expandedDate = dateString }
                                 ),
                                 shape = RoundedCornerShape(10.dp),
@@ -947,10 +961,11 @@ private fun AppointmentPage(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        "Today · $today",
+                        "${if (selectedDate == today) "Today" else selectedDate} · $selectedDate",
                         modifier = Modifier.clickable {
-                            selectedDate = today
-                            val dateParts = today.split("-")
+                            datePickerReturnView = view
+                            returnAfterDatePick = true
+                            val dateParts = selectedDate.split("-")
                             if (dateParts.size == 3) {
                                 displayedYear = dateParts[0].toIntOrNull()
                                     ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
