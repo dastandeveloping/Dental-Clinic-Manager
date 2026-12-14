@@ -227,7 +227,7 @@ private fun ClinicApp() {
                             )
                         }
                         "appointments" -> AppointmentPage(
-                            strings, appointments,
+                            strings, appointments, patients,
                             onAdd = { showAppointmentDialog = true },
                             onComplete = { scope.launch { dao.updateAppointmentStatus(it.id, "Completed") } },
                             onToggleSeen = { item -> scope.launch { dao.updateAppointmentSeen(item.id, !item.seen) } },
@@ -717,6 +717,7 @@ private fun ProfileSection(title: String, content: @Composable ColumnScope.() ->
 private fun AppointmentPage(
     s: (String) -> String,
     appointments: List<Appointment>,
+    patients: List<Patient>,
     onAdd: () -> Unit,
     onComplete: (Appointment) -> Unit,
     onToggleSeen: (Appointment) -> Unit,
@@ -724,6 +725,7 @@ private fun AppointmentPage(
     onDelete: (Appointment) -> Unit,
     onOpenPatient: (String) -> Unit
 ) {
+    val context = LocalContext.current
     // Deliberately use a fresh mode key so a previously selected calendar mode cannot reappear.
     var view by remember { mutableStateOf("daily_list_v2") }
     var query by remember { mutableStateOf("") }
@@ -732,6 +734,17 @@ private fun AppointmentPage(
     var datePickerReturnView by remember { mutableStateOf("daily_list_v2") }
     var returnAfterDatePick by remember { mutableStateOf(false) }
     var showAppointmentDatePicker by remember { mutableStateOf(false) }
+    var messageAppointment by remember { mutableStateOf<Appointment?>(null) }
+    var messageDraft by remember { mutableStateOf("") }
+    var messageChannel by remember { mutableStateOf("WhatsApp") }
+    var followUpHours by remember { mutableStateOf("24") }
+    var dentistWhatsApp by remember { mutableStateOf("") }
+    val messagePrefs = remember { context.getSharedPreferences("patient_messaging", android.content.Context.MODE_PRIVATE) }
+    val pendingFollowUps = remember {
+        androidx.compose.runtime.mutableStateListOf<String>().apply {
+            addAll(messagePrefs.getStringSet("pending_followups", emptySet()) ?: emptySet())
+        }
+    }
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     var displayedYear by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) }
@@ -973,7 +986,11 @@ private fun AppointmentPage(
                     items(dateAppointments, key = { it.id }) { appointment ->
                         AppointmentCard(
                             appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                            onDelete, onOpenPatient, Modifier.fillMaxWidth()
+                            onDelete, onOpenPatient, { item ->
+                                messageAppointment = item
+                                messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
+                            }, Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -993,7 +1010,11 @@ private fun AppointmentPage(
                             rowItems.forEach { appointment ->
                                 AppointmentCard(
                                     appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                                    onDelete, onOpenPatient, Modifier.weight(1f)
+                                    onDelete, onOpenPatient, { item ->
+                                        messageAppointment = item
+                                        messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                        dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
+                                    }, Modifier.weight(1f)
                                 )
                             }
                             if (rowItems.size == 1) Spacer(Modifier.weight(1f))
@@ -1008,12 +1029,99 @@ private fun AppointmentPage(
                     items(dateAppointments, key = { it.id }) { appointment ->
                         AppointmentCard(
                             appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                            onDelete, onOpenPatient, Modifier.fillMaxWidth()
+                            onDelete, onOpenPatient, { item ->
+                                messageAppointment = item
+                                messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
+                            }, Modifier.fillMaxWidth()
                         )
                     }
                 }
             }
         }
+    }
+
+    val overdueFollowUps = pendingFollowUps.filter { raw ->
+        runCatching { org.json.JSONObject(raw).optLong("dueAt") <= System.currentTimeMillis() }.getOrDefault(false)
+    }
+    if (overdueFollowUps.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Patient follow-ups due (\${overdueFollowUps.size})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    overdueFollowUps.forEach { raw ->
+                        val item = org.json.JSONObject(raw)
+                        Text("\${item.optString("patientName")} · \${item.optString("appointmentDate")} \${item.optString("appointmentTime")}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = {
+                                pendingFollowUps.remove(raw)
+                                messagePrefs.edit().putStringSet("pending_followups", pendingFollowUps.toSet()).apply()
+                            }) { Text("Mark replied") }
+                            TextButton(onClick = {
+                                val number = messagePrefs.getString("dentist_whatsapp", "") ?: ""
+                                val text = "Follow-up needed: \${item.optString("patientName")} has not replied to the appointment reminder for \${item.optString("appointmentDate")} at \${item.optString("appointmentTime")}."
+                                val uri = Uri.parse("https://wa.me/\${number.filter { it.isDigit() }}?text=" + Uri.encode(text))
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                            }) { Text("WhatsApp me") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { }) { Text("Close") } }
+        )
+    }
+
+    messageAppointment?.let { appointment ->
+        val patient = patients.firstOrNull { it.code == appointment.patientCode }
+        val patientPhone = patient?.phone.orEmpty()
+        AlertDialog(
+            onDismissRequest = { messageAppointment = null },
+            title = { Text("Message \${appointment.patientName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Choose messaging app")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = messageChannel == "WhatsApp", onClick = { messageChannel = "WhatsApp" }, label = { Text("WhatsApp") })
+                        FilterChip(selected = messageChannel == "Viber", onClick = { messageChannel = "Viber" }, label = { Text("Viber") })
+                    }
+                    Text("Patient phone: \${patientPhone.ifBlank { "Not registered" }}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = messageDraft, onValueChange = { messageDraft = it }, label = { Text("Custom message") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
+                    OutlinedTextField(value = followUpHours, onValueChange = { followUpHours = it.filter(Char::isDigit).take(3) }, label = { Text("Remind me after (hours)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(value = dentistWhatsApp, onValueChange = { dentistWhatsApp = it }, label = { Text("Your WhatsApp number (with country code)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    Text("After sending, return here and tap “I sent it” to start the no-reply timer.", style = MaterialTheme.typography.bodySmall, color = Sage)
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        val number = patientPhone.filter { it.isDigit() }
+                        if (number.isNotBlank() && messageDraft.isNotBlank()) {
+                            messagePrefs.edit().putString("dentist_whatsapp", dentistWhatsApp).apply()
+                            val intent = if (messageChannel == "WhatsApp") Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=" + Uri.encode(messageDraft))) else Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"; setPackage("com.viber.voip"); putExtra(Intent.EXTRA_TEXT, messageDraft)
+                            }
+                            runCatching { context.startActivity(intent) }
+                        }
+                    }) { Text("Open $messageChannel") }
+                    TextButton(onClick = {
+                        val hours = followUpHours.toLongOrNull()?.coerceIn(1, 720) ?: 24L
+                        val dueAt = System.currentTimeMillis() + hours * 60L * 60L * 1000L
+                        val record = org.json.JSONObject().apply {
+                            put("appointmentId", appointment.id); put("patientCode", appointment.patientCode)
+                            put("patientName", appointment.patientName); put("patientPhone", patientPhone)
+                            put("appointmentDate", appointment.date); put("appointmentTime", appointment.time)
+                            put("channel", messageChannel); put("message", messageDraft)
+                            put("sentAt", System.currentTimeMillis()); put("dueAt", dueAt); put("status", "Awaiting reply")
+                        }.toString()
+                        pendingFollowUps.add(record)
+                        messagePrefs.edit().putStringSet("pending_followups", pendingFollowUps.toSet()).putString("dentist_whatsapp", dentistWhatsApp).apply()
+                        messageAppointment = null
+                    }) { Text("I sent it · Start follow-up") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { messageAppointment = null }) { Text("Cancel") } }
+        )
     }
 
     if (showAppointmentDatePicker) {
@@ -1105,7 +1213,11 @@ private fun AppointmentPage(
                                     onDelete, { code ->
                                         expandedDate = null
                                         onOpenPatient(code)
-                                    }, Modifier.fillMaxWidth()
+                                    }, { item ->
+                                messageAppointment = item
+                                messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
+                            }, Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1125,6 +1237,7 @@ private fun AppointmentCard(
     onToggleReminderPaid: (Appointment) -> Unit,
     onDelete: (Appointment) -> Unit,
     onOpenPatient: (String) -> Unit,
+    onMessage: (Appointment) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -1215,7 +1328,10 @@ private fun AppointmentCard(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(onClick = { onMessage(appointment) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
+                    Text("✉ Message", maxLines = 1)
+                }
                 if (appointment.status != "Completed") {
                     TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
                 }
