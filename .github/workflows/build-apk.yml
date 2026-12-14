@@ -63,12 +63,12 @@ jobs:
           import pathlib, re, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
-          m = re.search(r'<application\\b[^>]*>', s, re.S)
+          m = re.search(r'<application\b[^>]*>', s, re.S)
           if not m:
               raise SystemExit("AndroidManifest.xml has no application element.")
           tag = m.group(0)
           for attr in ("icon", "roundIcon"):
-              pattern = rf'\\s+android:{attr}="[^"]*"'
+              pattern = rf'\s+android:{attr}="[^"]*"'
               tag = re.sub(pattern, "", tag)
               tag = tag[:-1] + f' android:{attr}="@drawable/dental_clinic_icon">'
           s = s[:m.start()] + tag + s[m.end():]
