@@ -946,7 +946,21 @@ private fun AppointmentPage(
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Today · $today", color = Navy, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Today · $today",
+                        modifier = Modifier.clickable {
+                            selectedDate = today
+                            val dateParts = today.split("-")
+                            if (dateParts.size == 3) {
+                                displayedYear = dateParts[0].toIntOrNull()
+                                    ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                                displayedMonth = (dateParts[1].toIntOrNull() ?: 1) - 1
+                            }
+                            view = "calendar"
+                        },
+                        color = Navy,
+                        fontWeight = FontWeight.Bold
+                    )
                     Text("${dateAppointments.size} appointments", color = Teal, fontWeight = FontWeight.SemiBold)
                 }
     
