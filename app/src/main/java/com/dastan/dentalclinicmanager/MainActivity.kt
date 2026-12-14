@@ -1047,12 +1047,12 @@ private fun AppointmentPage(
     if (overdueFollowUps.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { },
-            title = { Text("Patient follow-ups due (\${overdueFollowUps.size})") },
+            title = { Text("Patient follow-ups due (${overdueFollowUps.size})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     overdueFollowUps.forEach { raw ->
                         val item = org.json.JSONObject(raw)
-                        Text("\${item.optString("patientName")} · \${item.optString("appointmentDate")} \${item.optString("appointmentTime")}")
+                        Text("${item.optString("patientName")} · ${item.optString("appointmentDate")} ${item.optString("appointmentTime")}")
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = {
                                 pendingFollowUps.remove(raw)
@@ -1060,8 +1060,8 @@ private fun AppointmentPage(
                             }) { Text("Mark replied") }
                             TextButton(onClick = {
                                 val number = messagePrefs.getString("dentist_whatsapp", "") ?: ""
-                                val text = "Follow-up needed: \${item.optString("patientName")} has not replied to the appointment reminder for \${item.optString("appointmentDate")} at \${item.optString("appointmentTime")}."
-                                val uri = Uri.parse("https://wa.me/\${number.filter { it.isDigit() }}?text=" + Uri.encode(text))
+                                val text = "Follow-up needed: ${item.optString("patientName")} has not replied to the appointment reminder for ${item.optString("appointmentDate")} at ${item.optString("appointmentTime")}."
+                                val uri = Uri.parse("https://wa.me/${number.filter { it.isDigit() }}?text=" + Uri.encode(text))
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                             }) { Text("WhatsApp me") }
                         }
@@ -1077,7 +1077,7 @@ private fun AppointmentPage(
         val patientPhone = patient?.phone.orEmpty()
         AlertDialog(
             onDismissRequest = { messageAppointment = null },
-            title = { Text("Message \${appointment.patientName}") },
+            title = { Text("Message ${appointment.patientName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("Choose messaging app")
@@ -1085,7 +1085,7 @@ private fun AppointmentPage(
                         FilterChip(selected = messageChannel == "WhatsApp", onClick = { messageChannel = "WhatsApp" }, label = { Text("WhatsApp") })
                         FilterChip(selected = messageChannel == "Viber", onClick = { messageChannel = "Viber" }, label = { Text("Viber") })
                     }
-                    Text("Patient phone: \${patientPhone.ifBlank { "Not registered" }}", style = MaterialTheme.typography.bodySmall)
+                    Text("Patient phone: ${patientPhone.ifBlank { "Not registered" }}", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(value = messageDraft, onValueChange = { messageDraft = it }, label = { Text("Custom message") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
                     OutlinedTextField(value = followUpHours, onValueChange = { followUpHours = it.filter(Char::isDigit).take(3) }, label = { Text("Remind me after (hours)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(value = dentistWhatsApp, onValueChange = { dentistWhatsApp = it }, label = { Text("Your WhatsApp number (with country code)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
