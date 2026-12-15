@@ -341,7 +341,7 @@ jobs:
           # Keep this legacy package build compatible while the signed branch build
           # uses the full language-aware patient model.
           target_source = target_source.replace(
-              '?.preferredLanguage ?: "En"',
+              'patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En"',
               '"En"'
           )
           helper_start = "private fun toIraqiWhatsAppNumber("
