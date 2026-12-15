@@ -25,6 +25,7 @@ data class Patient(
     val age: String = "",
     val dateOfBirth: String = "",
     val gender: String = "",
+    val preferredLanguage: String = "En",
     val phone2: String = "",
     val specialty: String = "General",
     val medicalHistory: String = "",
@@ -203,7 +204,7 @@ interface ClinicDao {
 
 @Database(
     entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -252,6 +253,11 @@ abstract class ClinicDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE patients ADD COLUMN gender TEXT NOT NULL DEFAULT ''")
             }
         }
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE patients ADD COLUMN preferredLanguage TEXT NOT NULL DEFAULT 'En'")
+            }
+        }
         @Volatile private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
@@ -260,7 +266,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinic_manager.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { INSTANCE = it }
             }
     }
 }
