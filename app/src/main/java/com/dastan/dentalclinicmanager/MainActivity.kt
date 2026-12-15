@@ -258,7 +258,7 @@ private fun ClinicApp() {
     }
 
     if (showPatientDialog) {
-        PatientDialog(strings, patients, onDismiss = { showPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, specialty, history, notes ->
+        PatientDialog(strings, patients, onDismiss = { showPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, gender, specialty, history, notes ->
             scope.launch {
                 try {
                     val patientName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }
@@ -269,6 +269,7 @@ private fun ClinicApp() {
                             phone = phone.trim(),
                             age = calculateAge(dob),
                             dateOfBirth = dob.trim(),
+                            gender = gender,
                             phone2 = phone2.trim(),
                             specialty = specialty,
                             medicalHistory = history.trim(),
@@ -287,16 +288,16 @@ private fun ClinicApp() {
 
     if (showEditPatientDialog) {
         selectedPatient?.let { patient ->
-            EditPatientDialog(patient = patient, onDismiss = { showEditPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, specialty, history, notes ->
+            EditPatientDialog(patient = patient, onDismiss = { showEditPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, gender, specialty, history, notes ->
                 scope.launch {
                     try {
                         val updatedName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }
                         dao.updatePatient(patient.copy(name = updatedName, phone = phone.trim(), phone2 = phone2.trim(),
-                            dateOfBirth = dob.trim(), age = calculateAge(dob), specialty = specialty,
+                            dateOfBirth = dob.trim(), age = calculateAge(dob), gender = gender, specialty = specialty,
                             medicalHistory = history.trim(), notes = notes.trim()))
                         dao.updatePatientNameReferences(patient.code, patient.name, updatedName)
                         selectedPatient = patient.copy(name = updatedName, phone = phone.trim(), phone2 = phone2.trim(),
-                            dateOfBirth = dob.trim(), age = calculateAge(dob), specialty = specialty,
+                            dateOfBirth = dob.trim(), age = calculateAge(dob), gender = gender, specialty = specialty,
                             medicalHistory = history.trim(), notes = notes.trim())
                         showEditPatientDialog = false
                     } catch (error: Exception) {
@@ -543,6 +544,7 @@ private fun PatientProfilePage(
                     if (patient.phone.isNotBlank()) CopyablePhone(patient.phone, "Primary")
                     if (patient.phone2.isNotBlank()) CopyablePhone(patient.phone2, "Secondary")
                     if (patient.age.isNotBlank()) Text("${s("age")}: ${patient.age}", color = Color.White)
+                    if (patient.gender.isNotBlank()) Text("Gender: ${patient.gender}", color = Color.White)
                 }
             }
         }
@@ -1530,12 +1532,27 @@ private fun statusLabel(s: (String) -> String, status: String) = when (status) {
     else -> s("scheduled")
 }
 
+@Composable
+private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Gender", color = Navy, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf("Male", "Female").forEach { option ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    RadioButton(selected = value == option, onClick = { onValueChange(option) })
+                    Text(option)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditPatientDialog(
     patient: Patient,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, String) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, String, String) -> Unit
 ) {
     val parts = remember(patient.id) { patient.name.trim().split(Regex("\\s+")) }
     var first by remember { mutableStateOf(parts.firstOrNull().orEmpty()) }
@@ -1544,6 +1561,7 @@ private fun EditPatientDialog(
     var phone by remember { mutableStateOf(patient.phone) }
     var phone2 by remember { mutableStateOf(patient.phone2) }
     var dob by remember { mutableStateOf(patient.dateOfBirth) }
+    var gender by remember { mutableStateOf(patient.gender) }
     val categories = listOf("General Dentistry", "Orthodontics", "Implants", "Endodontics", "Restorative", "Crowns & Bridges", "Periodontal", "Pediatric", "Cosmetic")
     var selected by remember { mutableStateOf(patient.specialty.split(",").map { it.trim() }.filter { it.isNotBlank() && categories.any { c -> c.equals(it, true) } }.toSet()) }
     var custom by remember { mutableStateOf(patient.specialty.split(",").map { it.trim() }.filter { v -> v.isNotBlank() && categories.none { it.equals(v, true) } }) }
@@ -1559,6 +1577,7 @@ private fun EditPatientDialog(
                 Field("Primary phone", phone) { phone = it }
                 Field("Secondary phone", phone2) { phone2 = it }
                 DatePickerField(label = "Date of birth", value = dob, onValueChange = { dob = it })
+                GenderSelector(value = gender, onValueChange = { gender = it })
                 Text("Treatment categories", color = Navy, fontWeight = FontWeight.SemiBold)
                 categories.forEach { category -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = category in selected, onCheckedChange = { checked -> selected = if (checked) selected + category else selected - category })
@@ -1574,7 +1593,7 @@ private fun EditPatientDialog(
                 Text("Patient code remains unchanged: ${patient.code}", color = Teal)
             }
         },
-        confirmButton = { TextButton(enabled = first.isNotBlank() && last.isNotBlank() && (selected.isNotEmpty() || custom.isNotEmpty()), onClick = { onSave(first, middle, last, phone, phone2, dob, (selected + custom).joinToString(", "), history, notes) }) { Text("Save changes") } },
+        confirmButton = { TextButton(enabled = first.isNotBlank() && last.isNotBlank() && (selected.isNotEmpty() || custom.isNotEmpty()), onClick = { onSave(first, middle, last, phone, phone2, dob, gender, (selected + custom).joinToString(", "), history, notes) }) { Text("Save changes") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
@@ -1584,7 +1603,7 @@ private fun PatientDialog(
     s: (String) -> String,
     existingPatients: List<Patient>,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, String) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, String, String) -> Unit
 ) {
     var firstName by remember { mutableStateOf("") }
     var middleName by remember { mutableStateOf("") }
@@ -1592,6 +1611,7 @@ private fun PatientDialog(
     var phone by remember { mutableStateOf("") }
     var phone2 by remember { mutableStateOf("") }
     var dob by remember { mutableStateOf("") }
+    var gender by remember { mutableStateOf("") }
     val allCategories = listOf("General Dentistry", "Orthodontics", "Implants", "Endodontics", "Restorative", "Crowns & Bridges", "Periodontal", "Pediatric", "Cosmetic")
     var selectedCategories by remember { mutableStateOf(setOf("General Dentistry")) }
     var customCategory by remember { mutableStateOf("") }
@@ -1621,6 +1641,7 @@ private fun PatientDialog(
                 Field("Primary contact number", phone) { phone = it }
                 Field("Secondary contact number", phone2) { phone2 = it }
                 DatePickerField(label = "Date of birth", value = dob, onValueChange = { dob = it })
+                GenderSelector(value = gender, onValueChange = { gender = it })
                 Field("Or enter birthday (YYYY-MM-DD)", dob) { dob = it }
                 Text("Age will be calculated automatically", color = Teal, style = MaterialTheme.typography.bodySmall)
                 Text("Treatment categories (select all that apply)", color = Navy, fontWeight = FontWeight.SemiBold)
@@ -1652,7 +1673,7 @@ private fun PatientDialog(
         confirmButton = {
             TextButton(enabled = firstName.isNotBlank() && middleName.isNotBlank() && lastName.isNotBlank() && selectedCategories.isNotEmpty() || (firstName.isNotBlank() && middleName.isNotBlank() && lastName.isNotBlank() && customCategories.isNotEmpty()), onClick = {
                 if (duplicateMatches.isNotEmpty() && !duplicateWarning) duplicateWarning = true
-                else onSave(firstName, middleName, lastName, phone, phone2, dob, specialty, history, notes)
+                else onSave(firstName, middleName, lastName, phone, phone2, dob, gender, specialty, history, notes)
             }) { Text(if (duplicateWarning) "Continue registration" else s("save")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(s("cancel")) } }
