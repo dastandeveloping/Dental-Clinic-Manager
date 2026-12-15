@@ -1059,7 +1059,7 @@ private fun AppointmentPage(
                                 messagePrefs.edit().putStringSet("pending_followups", pendingFollowUps.toSet()).apply()
                             }) { Text("Mark replied") }
                             TextButton(onClick = {
-                                val number = messagePrefs.getString("dentist_whatsapp", "") ?: ""
+                                val number = toIraqiWhatsAppNumber(messagePrefs.getString("dentist_whatsapp", "") ?: "")
                                 val text = "Follow-up needed: ${item.optString("patientName")} has not replied to the appointment reminder for ${item.optString("appointmentDate")} at ${item.optString("appointmentTime")}."
                                 val uri = Uri.parse("https://wa.me/${number.filter { it.isDigit() }}?text=" + Uri.encode(text))
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
@@ -1095,7 +1095,7 @@ private fun AppointmentPage(
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     TextButton(onClick = {
-                        val number = patientPhone.filter { it.isDigit() }
+                        val number = toIraqiWhatsAppNumber(patientPhone)
                         if (number.isNotBlank() && messageDraft.isNotBlank()) {
                             messagePrefs.edit().putString("dentist_whatsapp", dentistWhatsApp).apply()
                             val intent = if (messageChannel == "WhatsApp") Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=" + Uri.encode(messageDraft))) else Intent(Intent.ACTION_SEND).apply {
@@ -1998,18 +1998,23 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Navy
             Icon(Icons.Default.ContentCopy, contentDescription = "Copy phone number", tint = Navy)
         }
         IconButton(onClick = {
-            val rawDigits = number.filter { it.isDigit() }
-            val digits = when {
-                rawDigits.startsWith("00964") -> rawDigits.removePrefix("00")
-                rawDigits.startsWith("964") -> rawDigits
-                rawDigits.startsWith("0") -> "964" + rawDigits.drop(1)
-                rawDigits.startsWith("7") -> "964$rawDigits"
-                else -> rawDigits
-            }
+            val digits = toIraqiWhatsAppNumber(number)
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))
             runCatching { context.startActivity(intent) }
         }) {
             Icon(Icons.Default.Chat, contentDescription = "Open WhatsApp chat", tint = Color(0xFF25D366))
         }
+    }
+}
+
+
+private fun toIraqiWhatsAppNumber(value: String): String {
+    val rawDigits = value.filter { it.isDigit() }
+    return when {
+        rawDigits.startsWith("00964") -> rawDigits.removePrefix("00")
+        rawDigits.startsWith("964") -> rawDigits
+        rawDigits.startsWith("0") -> "964" + rawDigits.drop(1)
+        rawDigits.startsWith("7") -> "964$rawDigits"
+        else -> rawDigits
     }
 }
