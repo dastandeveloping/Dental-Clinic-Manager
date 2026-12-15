@@ -21,7 +21,7 @@ jobs:
       - name: Extract and diagnose corrected Step 5 source
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
 
           ZIP_NAME="Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
           ZIP_PATH="$GITHUB_WORKSPACE/$ZIP_NAME"
@@ -355,8 +355,27 @@ jobs:
               target_source = target_source.rstrip() + chr(10) + chr(10) + helpers + chr(10)
           else:
               raise SystemExit("Messaging helpers already exist in ZIP source; refusing duplicate insertion.")
+          # Fail closed if legacy Step 5 still references branch-only language fields.
+          remaining_language_refs = [
+              line.strip() for line in target_source.splitlines()
+              if ".preferredLanguage" in line
+          ]
+          if remaining_language_refs:
+              raise SystemExit(
+                  "Legacy Step 5 source still references preferredLanguage: "
+                  + repr(remaining_language_refs)
+              )
+          for required in (
+              "private fun toIraqiWhatsAppNumber(",
+              "private fun appointmentReminderMessage(",
+              "private fun openViberChat(",
+          ):
+              if required not in target_source:
+                  raise SystemExit("Messaging helper missing after merge: " + required)
+          if target_source.count("private fun appointmentReminderMessage(") != 1:
+              raise SystemExit("Expected exactly one appointmentReminderMessage declaration.")
           target.write_text(target_source)
-          print("PASS: messaging helpers merged; legacy ZIP reminders use English fallback")
+          print("PASS: legacy language compatibility and messaging helpers verified")
           print("PASS: separate appointment views and patient next-appointment panel applied")
           PY
           grep -Fq 'private fun AppointmentCard(' "$MAIN" || {
