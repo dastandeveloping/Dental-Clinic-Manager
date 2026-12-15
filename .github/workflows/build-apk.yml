@@ -337,7 +337,26 @@ jobs:
           if visit_old not in target_source:
               raise SystemExit("Could not locate patient profile visit section in ZIP source.")
           target_source = target_source.replace(visit_old, visit_new, 1)
+          # The Step 5 ZIP predates preferred-language and messaging helpers.
+          # Keep this legacy package build compatible while the signed branch build
+          # uses the full language-aware patient model.
+          target_source = target_source.replace(
+              '?.preferredLanguage ?: "En"',
+              '"En"'
+          )
+          helper_start = "private fun toIraqiWhatsAppNumber("
+          helper_pos = branch_source.find(helper_start)
+          if helper_pos < 0:
+              raise SystemExit("Could not locate WhatsApp/Viber helper functions in branch source.")
+          helpers = branch_source[helper_pos:].strip()
+          if "private fun appointmentReminderMessage(" not in helpers or "private fun openViberChat(" not in helpers:
+              raise SystemExit("WhatsApp/Viber helper block is incomplete.")
+          if helper_start not in target_source:
+              target_source = target_source.rstrip() + chr(10) + chr(10) + helpers + chr(10)
+          else:
+              raise SystemExit("Messaging helpers already exist in ZIP source; refusing duplicate insertion.")
           target.write_text(target_source)
+          print("PASS: messaging helpers merged; legacy ZIP reminders use English fallback")
           print("PASS: separate appointment views and patient next-appointment panel applied")
           PY
           grep -Fq 'private fun AppointmentCard(' "$MAIN" || {
