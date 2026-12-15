@@ -246,22 +246,14 @@ jobs:
           # Merge the actual navigation route too; replacing only the composable can leave
           # the older screen connected while the new AppointmentPage remains unused.
           def extract_appointment_route(source, label):
-              # The agreed ZIP and development source may use different route
-              # formatting. Locate the actual AppointmentPage call, then capture
-              # its containing navigation entry up to the following Payments entry.
+              # Route formatting can differ between the agreed ZIP and branch.
               call = source.find("AppointmentPage(")
               if call < 0:
                   raise SystemExit(f"Could not locate {label} AppointmentPage call.")
-              line_start = source.rfind(chr(10), 0, call) + 1
-              route_start = source.rfind(chr(10), 0, line_start - 1) + 1
-              while route_start > 0:
-                  candidate = source[route_start:line_start].strip()
-                  if "->" in candidate:
-                      break
-                  line_start = route_start
-                  route_start = source.rfind(chr(10), 0, route_start - 1) + 1
-              if "->" not in source[route_start:line_start]:
+              arrow = source.rfind("->", 0, call)
+              if arrow < 0:
                   raise SystemExit(f"Could not locate {label} appointments route entry.")
+              route_start = source.rfind(chr(10), 0, arrow) + 1
               route_end = source.find('"payments"', call)
               if route_end < 0:
                   raise SystemExit(f"Could not locate {label} Payments navigation entry.")
