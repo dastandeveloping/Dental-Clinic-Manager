@@ -289,7 +289,7 @@ private fun ClinicApp() {
 
     if (showEditPatientDialog) {
         selectedPatient?.let { patient ->
-            EditPatientDialog(patient = patient, onDismiss = { showEditPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, gender, specialty, history, notes ->
+            EditPatientDialog(patient = patient, onDismiss = { showEditPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes ->
                 scope.launch {
                     try {
                         val updatedName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }
@@ -298,7 +298,7 @@ private fun ClinicApp() {
                             medicalHistory = history.trim(), notes = notes.trim()))
                         dao.updatePatientNameReferences(patient.code, patient.name, updatedName)
                         selectedPatient = patient.copy(name = updatedName, phone = phone.trim(), phone2 = phone2.trim(),
-                            dateOfBirth = dob.trim(), age = calculateAge(dob), gender = gender, specialty = specialty,
+                            dateOfBirth = dob.trim(), age = calculateAge(dob), gender = gender, preferredLanguage = preferredLanguage, specialty = specialty,
                             medicalHistory = history.trim(), notes = notes.trim())
                         showEditPatientDialog = false
                     } catch (error: Exception) {
@@ -1005,10 +1005,10 @@ private fun AppointmentPage(
                 } else {
                     items(dateAppointments, key = { it.id }) { appointment ->
                         AppointmentCard(
-                            appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                            appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
                             onDelete, onOpenPatient, { item ->
                                 messageAppointment = item
-                                messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                messageDraft = appointmentReminderMessage(item.patientName, item.date, item.time, patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En")
                                 dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
                             }, Modifier.fillMaxWidth()
                         )
@@ -1029,10 +1029,10 @@ private fun AppointmentPage(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { appointment ->
                                 AppointmentCard(
-                                    appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                                    appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
                                     onDelete, onOpenPatient, { item ->
                                         messageAppointment = item
-                                        messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                        messageDraft = appointmentReminderMessage(item.patientName, item.date, item.time, patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En")
                                         dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
                                     }, Modifier.weight(1f)
                                 )
@@ -1048,10 +1048,10 @@ private fun AppointmentPage(
                 ) {
                     items(dateAppointments, key = { it.id }) { appointment ->
                         AppointmentCard(
-                            appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                            appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
                             onDelete, onOpenPatient, { item ->
                                 messageAppointment = item
-                                messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                messageDraft = appointmentReminderMessage(item.patientName, item.date, item.time, patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En")
                                 dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
                             }, Modifier.fillMaxWidth()
                         )
@@ -1094,7 +1094,7 @@ private fun AppointmentPage(
 
     messageAppointment?.let { appointment ->
         val patient = patients.firstOrNull { it.code == appointment.patientCode }
-        val patientPhone = patient?.phone.orEmpty()
+        val patientPhone = patient?.phone?.takeIf { it.isNotBlank() } ?: patient?.phone2.orEmpty()
         AlertDialog(
             onDismissRequest = { messageAppointment = null },
             title = { Text("Message ${appointment.patientName}") },
@@ -1118,10 +1118,14 @@ private fun AppointmentPage(
                         val number = toIraqiWhatsAppNumber(patientPhone)
                         if (number.isNotBlank() && messageDraft.isNotBlank()) {
                             messagePrefs.edit().putString("dentist_whatsapp", dentistWhatsApp).apply()
-                            val intent = if (messageChannel == "WhatsApp") Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=" + Uri.encode(messageDraft))) else Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"; setPackage("com.viber.voip"); putExtra(Intent.EXTRA_TEXT, messageDraft)
+                            if (messageChannel == "WhatsApp") {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=" + Uri.encode(messageDraft)))
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    android.widget.Toast.makeText(context, "Could not open WhatsApp. Check that it is installed and the phone number is valid.", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            } else {
+                                openViberChat(context, patientPhone, messageDraft)
                             }
-                            runCatching { context.startActivity(intent) }
                         }
                     }) { Text("Open $messageChannel") }
                     TextButton(onClick = {
@@ -1229,13 +1233,13 @@ private fun AppointmentPage(
                         ) {
                             items(previewAppointments, key = { it.id }) { appointment ->
                                 AppointmentCard(
-                                    appointment, s, onComplete, onToggleSeen, onToggleReminderPaid,
+                                    appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
                                     onDelete, { code ->
                                         expandedDate = null
                                         onOpenPatient(code)
                                     }, { item ->
                                 messageAppointment = item
-                                messageDraft = "Hello ${item.patientName}, this is a reminder of your dental appointment on ${item.date} at ${item.time}. Please let us know if you can attend. Thank you!"
+                                messageDraft = appointmentReminderMessage(item.patientName, item.date, item.time, patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En")
                                 dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
                             }, Modifier.fillMaxWidth()
                                 )
@@ -1251,6 +1255,7 @@ private fun AppointmentPage(
 @Composable
 private fun AppointmentCard(
     appointment: Appointment,
+    patient: Patient?,
     s: (String) -> String,
     onComplete: (Appointment) -> Unit,
     onToggleSeen: (Appointment) -> Unit,
@@ -1296,6 +1301,8 @@ private fun AppointmentCard(
             }
             Text("${appointment.date}  ·  Patient ID: ${appointment.patientCode}",
                 color = Color(0xFF596574), style = MaterialTheme.typography.bodySmall)
+            patient?.phone?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone") }
+            patient?.phone2?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone 2") }
             if (appointment.reason.isNotBlank()) {
                 Text("Treatment: ${appointment.reason}", color = Navy, fontWeight = FontWeight.Medium)
             }
@@ -2077,22 +2084,61 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Navy
         }
         IconButton(onClick = {
             val digits = toIraqiWhatsAppNumber(number)
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))
-            runCatching { context.startActivity(intent) }
+            if (digits.isNotBlank()) {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))
+                runCatching { context.startActivity(intent) }.onFailure {
+                    android.widget.Toast.makeText(context, "Could not open WhatsApp. Check the phone number and app installation.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
         }) {
             Icon(Icons.Default.Chat, contentDescription = "Open WhatsApp chat", tint = Color(0xFF25D366))
+        }
+        IconButton(onClick = { openViberChat(context, number) }) {
+            Text("V", color = Color(0xFF7360F2), fontWeight = FontWeight.ExtraBold)
         }
     }
 }
 
 
 private fun toIraqiWhatsAppNumber(value: String): String {
-    val rawDigits = value.filter { it.isDigit() }
+    val trimmed = value.trim()
+    val digits = trimmed.filter { it.isDigit() }
+    if (digits.isBlank()) return ""
     return when {
-        rawDigits.startsWith("00964") -> rawDigits.removePrefix("00")
-        rawDigits.startsWith("964") -> rawDigits
-        rawDigits.startsWith("0") -> "964" + rawDigits.drop(1)
-        rawDigits.startsWith("7") -> "964$rawDigits"
-        else -> rawDigits
+        trimmed.startsWith("+") -> digits
+        digits.startsWith("00") -> digits.removePrefix("00")
+        digits.startsWith("964") -> digits
+        digits.startsWith("0") -> "964" + digits.drop(1)
+        digits.startsWith("7") -> "964$digits"
+        else -> digits
+    }
+}
+
+private fun appointmentReminderMessage(name: String, date: String, time: String, language: String): String = when (language) {
+    "Ku" -> "سڵاو $name، بیرخستنەوەیەکە بۆ وادەی ددانپزیشکیت لە $date کاتژمێر $time. تکایە ئاگادارمان بکەرەوە کە دەتوانیت بێیت یان نا. سوپاس."
+    "Ar" -> "مرحباً $name، نود تذكيرك بموعدك لدى طبيب الأسنان بتاريخ $date الساعة $time. يرجى إبلاغنا إذا كنت تستطيع الحضور. شكراً لك."
+    else -> "Hello $name, this is a reminder of your dental appointment on $date at $time. Please let us know if you can attend. Thank you!"
+}
+
+private fun openViberChat(context: android.content.Context, phone: String, message: String? = null) {
+    val normalized = toIraqiWhatsAppNumber(phone)
+    if (normalized.isBlank()) {
+        android.widget.Toast.makeText(context, "Patient phone number is missing or invalid.", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    val international = "+$normalized"
+    val chatIntent = Intent(Intent.ACTION_VIEW, Uri.parse("viber://chat?number=" + Uri.encode(international)))
+    runCatching { context.startActivity(chatIntent) }.onFailure {
+        if (!message.isNullOrBlank()) {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "$international\n$message")
+            }
+            runCatching { context.startActivity(Intent.createChooser(shareIntent, "Continue with Viber")) }.onFailure {
+                android.widget.Toast.makeText(context, "Viber is not available. Install Viber or check the phone number.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        } else {
+            android.widget.Toast.makeText(context, "Viber could not open this number. Check that Viber is installed.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 }
