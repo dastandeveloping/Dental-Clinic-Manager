@@ -23,9 +23,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP_NAME="Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
+          ZIP_NAME="DentalClinicManager-v2.3.2-Integrated-Root-Source-Step5.zip"
           ZIP_PATH="$GITHUB_WORKSPACE/$ZIP_NAME"
-          PROJECT="$RUNNER_TEMP/dental-clinic-step5"
+          EXTRACT_DIR="$RUNNER_TEMP/dental-clinic-step5-extracted"
+          PROJECT=""
 
           echo "Checking source archive..."
           if [[ ! -f "$ZIP_PATH" ]]; then
@@ -35,11 +36,23 @@ jobs:
             exit 1
           fi
 
-          mkdir -p "$PROJECT"
-          if ! unzip -q "$ZIP_PATH" -d "$PROJECT"; then
+          mkdir -p "$EXTRACT_DIR"
+          if ! unzip -q "$ZIP_PATH" -d "$EXTRACT_DIR"; then
             echo "::error::ZIP extraction failed."
             exit 1
           fi
+
+          mapfile -t APP_GRADLE_FILES < <(find "$EXTRACT_DIR" -type f -path '*/app/build.gradle.kts' -print)
+          if [[ "${#APP_GRADLE_FILES[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one app/build.gradle.kts in the agreed source archive; found ${#APP_GRADLE_FILES[@]}."
+            find "$EXTRACT_DIR" -maxdepth 5 -type f | sort | head -200
+            exit 1
+          fi
+          APP_DIR="$(dirname "${APP_GRADLE_FILES[0]}")"
+          PROJECT="$(dirname "$APP_DIR")"
+          echo "Using agreed source root: ${PROJECT#"$EXTRACT_DIR"/}"
+          test -f "$PROJECT/settings.gradle.kts"
+          test -f "$PROJECT/build.gradle.kts"
 
           echo "Installing Dental Clinic Manager launcher icon."
           RES="$PROJECT/app/src/main/res"
