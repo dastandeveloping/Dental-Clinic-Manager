@@ -245,21 +245,36 @@ jobs:
 
           # Merge the actual navigation route too; replacing only the composable can leave
           # the older screen connected while the new AppointmentPage remains unused.
-          route_start = '"appointments" -> AppointmentPage('
-          route_end = '"payments" -> PaymentPage('
-          def extract_appointment_route(source):
-              a = source.find(route_start)
-              b = source.find(route_end, a + len(route_start))
-              if a < 0 or b < 0:
-                  raise SystemExit("Could not locate appointments navigation route.")
-              return source[a:b]
-          new_route = extract_appointment_route(branch_source)
-          old_route = extract_appointment_route(target_source)
+          def extract_appointment_route(source, label):
+              # The agreed ZIP and development source may use different route
+              # formatting. Locate the actual AppointmentPage call, then capture
+              # its containing navigation entry up to the following Payments entry.
+              call = source.find("AppointmentPage(")
+              if call < 0:
+                  raise SystemExit(f"Could not locate {label} AppointmentPage call.")
+              line_start = source.rfind(chr(10), 0, call) + 1
+              route_start = source.rfind(chr(10), 0, line_start - 1) + 1
+              while route_start > 0:
+                  candidate = source[route_start:line_start].strip()
+                  if "->" in candidate:
+                      break
+                  line_start = route_start
+                  route_start = source.rfind(chr(10), 0, route_start - 1) + 1
+              if "->" not in source[route_start:line_start]:
+                  raise SystemExit(f"Could not locate {label} appointments route entry.")
+              route_end = source.find('"payments"', call)
+              if route_end < 0:
+                  raise SystemExit(f"Could not locate {label} Payments navigation entry.")
+              return route_start, route_end
+          new_start, new_end = extract_appointment_route(branch_source, "branch")
+          old_start, old_end = extract_appointment_route(target_source, "ZIP")
+          new_route = branch_source[new_start:new_end]
+          old_route = target_source[old_start:old_end]
           if "onOpenPatient" not in new_route or "onDelete" not in new_route:
               raise SystemExit("Branch appointments navigation route is incomplete.")
-          target_source = target_source.replace(old_route, new_route, 1)
-          if target_source.count(route_start) != 1:
-              raise SystemExit("Expected exactly one active appointments navigation route.")
+          target_source = target_source[:old_start] + new_route + target_source[old_end:]
+          if target_source.count("AppointmentPage(") != 1:
+              raise SystemExit("Expected exactly one active AppointmentPage navigation call.")
           print("PASS: branch AppointmentPage navigation route merged")
 
           # Merge the matching card renderer so narrow Grid cards keep time on one line.
