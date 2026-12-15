@@ -490,7 +490,7 @@ jobs:
               ("List selector exists", 'Triple("daily_list_v2", "☷", "List view")'),
               ("Grid selector exists", 'Triple("grid", "▦", "Grid view")'),
               ("Calendar selector exists", 'Triple("calendar", "▣", "Calendar view")'),
-              ("Appointments route calls AppointmentPage", '"appointments" -> AppointmentPage('),
+              ("Appointments route calls AppointmentPage", '"appointments", "agenda" -> AppointmentPage('),
           )
           failed = []
           for label, marker in checks:
