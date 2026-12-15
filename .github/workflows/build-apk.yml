@@ -385,16 +385,16 @@ jobs:
               target_source = target_source.rstrip() + chr(10) + chr(10) + helpers + chr(10)
           else:
               raise SystemExit("Messaging helpers already exist in ZIP source; refusing duplicate insertion.")
-          # Fail closed if legacy Step 5 still references branch-only language fields.
-          remaining_language_refs = [
-              line.strip() for line in target_source.splitlines()
-              if ".preferredLanguage" in line
-          ]
-          if remaining_language_refs:
-              raise SystemExit(
-                  "Legacy Step 5 source still references preferredLanguage: "
-                  + repr(remaining_language_refs)
-              )
+          # Patient language is a persisted Patient field in the integrated Room schema.
+          # Keep these references: they select only the language of that patient's
+          # WhatsApp reminder and must not be stripped or treated as merge failures.
+          if "val preferredLanguage: String" not in pathlib.Path(
+              sys.argv[1]
+          ).with_name("ClinicDatabase.kt").read_text():
+              raise SystemExit("Integrated Patient schema is missing preferredLanguage.")
+          if ".preferredLanguage" not in target_source:
+              raise SystemExit("Patient-specific reminder language references are missing.")
+          print("PASS: patient-specific WhatsApp language references preserved")
           for required in (
               "private fun toIraqiWhatsAppNumber(",
               "private fun appointmentReminderMessage(",
