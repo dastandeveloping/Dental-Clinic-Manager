@@ -3,6 +3,7 @@ name: Build Integrated Dental Clinic Manager APK
 on:
   push:
     branches:
+      - beta
       - version-2.3-appointments-development
   workflow_dispatch:
 
@@ -378,16 +379,13 @@ jobs:
               target_source = target_source.rstrip() + chr(10) + chr(10) + helpers + chr(10)
           else:
               raise SystemExit("Messaging helpers already exist in ZIP source; refusing duplicate insertion.")
-          # Fail closed if legacy Step 5 still references branch-only language fields.
-          remaining_language_refs = [
-              line.strip() for line in target_source.splitlines()
-              if ".preferredLanguage" in line
-          ]
-          if remaining_language_refs:
-              raise SystemExit(
-                  "Legacy Step 5 source still references preferredLanguage: "
-                  + repr(remaining_language_refs)
-              )
+          # preferredLanguage is now a real Patient field in the copied Room schema.
+          # Keep appointment reminder references: they read the selected patient's saved
+          # language and must not be rejected as legacy compatibility errors.
+          if "val preferredLanguage: String" not in pathlib.Path(sys.argv[1]).with_name("ClinicDatabase.kt").read_text():
+              raise SystemExit("Merged Room schema is missing Patient.preferredLanguage.")
+          if ".preferredLanguage" not in target_source:
+              raise SystemExit("Appointment reminder code does not use the saved patient language.")
           for required in (
               "private fun toIraqiWhatsAppNumber(",
               "private fun appointmentReminderMessage(",
