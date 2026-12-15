@@ -65,7 +65,19 @@ private fun ClinicApp() {
     val dao = remember { database.clinicDao() }
     val scope = rememberCoroutineScope()
 
-    var language by remember { mutableStateOf(AppLanguage.ENGLISH) }
+    val appSettings = remember { context.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE) }
+    var language by remember {
+        mutableStateOf(
+            runCatching {
+                AppLanguage.valueOf(appSettings.getString("app_language", AppLanguage.ENGLISH.name) ?: AppLanguage.ENGLISH.name)
+            }.getOrDefault(AppLanguage.ENGLISH)
+        )
+    }
+    fun changeAppLanguage(value: AppLanguage) {
+        language = value
+        appSettings.edit().putString("app_language", value.name).apply()
+    }
+    var showLanguageMenu by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf("home") }
     var showPatientDialog by remember { mutableStateOf(false) }
     var showEditPatientDialog by remember { mutableStateOf(false) }
@@ -141,6 +153,34 @@ private fun ClinicApp() {
                         title = {
                             Text(strings("app"), color = Color.White, fontWeight = FontWeight.Bold)
                         },
+                        actions = {
+                            Box {
+                                IconButton(onClick = { showLanguageMenu = true }) {
+                                    Text("🌐", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                }
+                                DropdownMenu(
+                                    expanded = showLanguageMenu,
+                                    onDismissRequest = { showLanguageMenu = false }
+                                ) {
+                                    listOf(
+                                        AppLanguage.ENGLISH to "English",
+                                        AppLanguage.KURDISH to "کوردی",
+                                        AppLanguage.ARABIC to "العربية"
+                                    ).forEach { (choice, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                changeAppLanguage(choice)
+                                                showLanguageMenu = false
+                                            },
+                                            leadingIcon = {
+                                                if (language == choice) Text("✓")
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy)
                     )
                 },
@@ -149,14 +189,14 @@ private fun ClinicApp() {
                         listOf(
                             "home" to "home",
                             "patients" to "patients",
-                            "appointments" to "appointments",
+                            "appointments" to "Agenda",
                             "payments" to "payments"
                         ).forEach { (route, label) ->
                             NavigationBarItem(
                                 selected = screen == route,
                                 onClick = { screen = route },
                                 icon = { Text(navSymbol(route)) },
-                                label = { Text(strings(label), maxLines = 1) }
+                                label = { Text(if (label == "Agenda") label else strings(label), maxLines = 1) }
                             )
                         }
                     }
@@ -173,8 +213,6 @@ private fun ClinicApp() {
                             strings = strings,
                             patientsCount = patients.size,
                             appointmentsCount = appointments.size,
-                            language = language,
-                            onLanguage = { language = it },
                             onPatients = { screen = "patients" },
                             onAppointments = { screen = "appointments" },
                             onAddPatient = { showPatientDialog = true },
@@ -227,7 +265,7 @@ private fun ClinicApp() {
                                 onDelete = { entry -> scope.launch { dao.deleteOdontogramEntry(entry.id) } }
                             )
                         }
-                        "appointments" -> AppointmentPage(
+                        "appointments", "agenda" -> AppointmentPage(
                             strings, appointments, patients,
                             onAdd = { showAppointmentDialog = true },
                             onComplete = { scope.launch { dao.updateAppointmentStatus(it.id, "Completed") } },
@@ -384,8 +422,6 @@ private fun Dashboard(
     strings: (String) -> String,
     patientsCount: Int,
     appointmentsCount: Int,
-    language: AppLanguage,
-    onLanguage: (AppLanguage) -> Unit,
     onPatients: () -> Unit,
     onAppointments: () -> Unit,
     onAddPatient: () -> Unit,
@@ -405,23 +441,6 @@ private fun Dashboard(
                 StatCard(strings("totalPatients"), patientsCount.toString(), Modifier.weight(1f))
                 StatCard(strings("today"), appointmentsCount.toString(), Modifier.weight(1f))
             }
-        }
-    }
-    Spacer(Modifier.height(18.dp))
-    Text(strings("language"), fontWeight = FontWeight.SemiBold, color = Navy)
-    Spacer(Modifier.height(6.dp))
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        val choices = listOf(
-            AppLanguage.ENGLISH to "English",
-            AppLanguage.KURDISH to "کوردی",
-            AppLanguage.ARABIC to "العربية"
-        )
-        choices.forEachIndexed { index, choice ->
-            SegmentedButton(
-                selected = language == choice.first,
-                onClick = { onLanguage(choice.first) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = choices.size)
-            ) { Text(choice.second) }
         }
     }
     Spacer(Modifier.height(18.dp))
