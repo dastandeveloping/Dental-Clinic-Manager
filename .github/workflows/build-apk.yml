@@ -11,14 +11,14 @@ permissions:
 
 jobs:
   build:
-    name: Build Corrected Step 5 APK
+    name: Build Integrated Source APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout development branch
         uses: actions/checkout@v4
 
-      - name: Extract and diagnose corrected Step 5 source
+      - name: Extract and validate agreed integrated source
         shell: bash
         run: |
           set -euo pipefail
@@ -124,14 +124,18 @@ jobs:
           check_file "$PROJECT/settings.gradle.kts"
           check_file "$PROJECT/build.gradle.kts"
           check_file "$PROJECT/app/build.gradle.kts"
+          check_file "$PROJECT/app/src/main/AndroidManifest.xml"
           check_file "$MAIN"
           check_file "$DB"
-          check_file "$PROJECT/app/src/main/res/drawable-nodpi/zain_iraq_logo.png"
 
-          check_text "three-digit patient code generator" "number.toString().padStart(3" "$MAIN"
-          check_text "DAO allPatientCodes query" "suspend fun allPatientCodes(): List<String>" "$DB"
-          check_text "Zain Iraq 078 prefix" 'startsWith("078")' "$MAIN"
-          check_text "Zain logo resource reference" "R.drawable.zain_iraq_logo" "$MAIN"
+          # Validate the agreed foundation's actual patient-code format and Room schema.
+          # This source uses letter + four digits, not the obsolete three-digit format.
+          check_text "four-character patient code generator" "number.toString().padStart(4" "$MAIN"
+          check_text "Room database declaration" "@Database(" "$DB"
+          check_text "Room DAO declaration" "interface ClinicDao" "$DB"
+          check_text "patient code uniqueness constraint" 'Index(value = ["code"], unique = true)' "$DB"
+          check_text "patient secondary phone field" "val phone2: String" "$DB"
+          check_text "patient preferred language field" "val preferredLanguage: String" "$DB"
 
           if [[ "$failed" -ne 0 ]]; then
             echo "::error::Source validation failed. Review the named FAILED/MISSING checks above."
