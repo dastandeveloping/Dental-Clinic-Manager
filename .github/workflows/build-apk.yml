@@ -91,6 +91,17 @@ jobs:
 
           MAIN="$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
           DB="$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
+          BRANCH_DB="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
+
+          # The agreed ZIP predates the patient-language column. Bring forward the
+          # matching Room schema and migration from this development branch so the
+          # selected patient language is persisted instead of silently forced to English.
+          test -s "$BRANCH_DB" || {
+            echo "::error::Development-branch ClinicDatabase.kt is missing."
+            exit 1
+          }
+          cp "$BRANCH_DB" "$DB"
+          echo "PASS: integrated current Room schema and patient-language migration"
 
           failed=0
           check_file() {
@@ -354,13 +365,8 @@ jobs:
           if visit_old not in target_source:
               raise SystemExit("Could not locate patient profile visit section in ZIP source.")
           target_source = target_source.replace(visit_old, visit_new, 1)
-          # The Step 5 ZIP predates preferred-language and messaging helpers.
-          # Keep this legacy package build compatible while the signed branch build
-          # uses the full language-aware patient model.
-          target_source = target_source.replace(
-              'patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En"',
-              '"En"'
-          )
+          # Keep preferredLanguage intact; the current ClinicDatabase.kt migration
+          # was copied from the same development branch before source validation.
           helper_start = "private fun toIraqiWhatsAppNumber("
           helper_pos = branch_source.find(helper_start)
           if helper_pos < 0:
