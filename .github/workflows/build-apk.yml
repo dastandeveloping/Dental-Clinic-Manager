@@ -265,8 +265,8 @@ jobs:
           if "onOpenPatient" not in new_route or "onDelete" not in new_route:
               raise SystemExit("Branch appointments navigation route is incomplete.")
           target_source = target_source[:old_start] + new_route + target_source[old_end:]
-          if target_source.count("AppointmentPage(") != 1:
-              raise SystemExit("Expected exactly one active AppointmentPage navigation call.")
+          if target_source.count("-> AppointmentPage(") != 1:
+              raise SystemExit("Expected exactly one active AppointmentPage navigation route.")
           print("PASS: branch AppointmentPage navigation route merged")
 
           # Merge the matching card renderer so narrow Grid cards keep time on one line.
