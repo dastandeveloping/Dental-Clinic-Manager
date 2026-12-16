@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -301,9 +303,10 @@ private fun ClinicApp() {
             scope.launch {
                 try {
                     val patientName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }
+                    val existingPatientCodes = dao.allPatientCodes().toSet()
                     dao.addPatient(
                         Patient(
-                            code = generatePatientCode(patients.map { it.code }.toSet()),
+                            code = generatePatientCode(existingPatientCodes),
                             name = patientName,
                             phone = phone.trim(),
                             age = calculateAge(dob),
@@ -2074,12 +2077,12 @@ private fun Field(label: String, value: String, onValueChange: (String) -> Unit)
 
 private fun generatePatientCode(existingCodes: Set<String>): String {
     for (letter in 'A'..'Z') {
-        for (number in 1..9999) {
-            val candidate = "$letter${number.toString().padStart(4, '0')}"
+        for (number in 1..999) {
+            val candidate = "$letter${number.toString().padStart(3, '0')}"
             if (candidate !in existingCodes) return candidate
         }
     }
-    throw IllegalStateException("Patient code range A0001-Z9999 is exhausted")
+    throw IllegalStateException("Patient code range A001-Z999 is exhausted")
 }
 
 private fun calculateAge(dateOfBirth: String): String {
@@ -2105,16 +2108,29 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Navy
         val carrier = when {
             digitsForCarrier.startsWith("075") -> "Korek"
             digitsForCarrier.startsWith("077") -> "Asiacell"
+            digitsForCarrier.startsWith("078") -> "Zain"
             else -> ""
         }
         val carrierColor = when (carrier) {
             "Korek" -> Color(0xFF477FB8)
             "Asiacell" -> Color(0xFFE56B70)
+            "Zain" -> Color(0xFF00A651)
             else -> textColor
         }
         Column(Modifier.weight(1f)) {
             Text("$label: $number", color = textColor)
-            if (carrier.isNotBlank()) Text(carrier, color = carrierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            if (carrier == "Zain") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Image(
+                        painter = painterResource(id = R.drawable.zain_iraq_logo),
+                        contentDescription = "Zain Iraq",
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text("Zain Iraq", color = carrierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            } else if (carrier.isNotBlank()) {
+                Text(carrier, color = carrierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
         }
         IconButton(onClick = {
             val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
