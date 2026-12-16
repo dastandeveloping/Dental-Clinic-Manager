@@ -566,7 +566,7 @@ private fun PatientProfilePage(
                     if (patient.phone2.isNotBlank()) CopyablePhone(patient.phone2, "Secondary")
                     if (patient.age.isNotBlank()) Text("${s("age")}: ${patient.age}", color = Color.White)
                     if (patient.gender.isNotBlank()) {
-                        val genderColor = if (patient.gender == "Male") Color(0xFF4A9BE8) else Color(0xFFE779A8)
+                        val genderColor = if (patient.gender == "Male") Color(0xFF2466C4) else Color(0xFFC43C62)
                         val genderIcon = if (patient.gender == "Male") "♂" else "♀"
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(Modifier.size(30.dp).background(genderColor.copy(alpha = 0.20f), CircleShape), contentAlignment = Alignment.Center) {
@@ -577,8 +577,8 @@ private fun PatientProfilePage(
                     }
                     val languageColor = when (patient.preferredLanguage) {
                         "Ku" -> Color(0xFF35B56A)
-                        "Ar" -> Color(0xFFE36F83)
-                        else -> Color(0xFF3989D8)
+                        "Ar" -> Color(0xFFB87516)
+                        else -> Color(0xFF2466C4)
                     }
                     Box(Modifier.padding(top = 6.dp).size(34.dp).background(languageColor.copy(alpha = 0.20f), CircleShape), contentAlignment = Alignment.Center) {
                         Text(patient.preferredLanguage, color = languageColor, fontWeight = FontWeight.Bold)
@@ -1580,26 +1580,41 @@ private fun statusLabel(s: (String) -> String, status: String) = when (status) {
 @Composable
 private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Gender", color = Navy, fontWeight = FontWeight.SemiBold)
+        Text("Gender *", color = Navy, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Male", "Female").forEach { option ->
                 val selected = value == option
                 val male = option == "Male"
-                val genderColor = if (male) Color(0xFF3989D8) else Color(0xFFE36F9F)
+                val genderColor = if (male) Color(0xFF2466C4) else Color(0xFFC43C62)
                 val genderIcon = if (male) "♂" else "♀"
                 Row(
                     modifier = Modifier.weight(1f)
-                        .background(genderColor.copy(alpha = if (selected) 0.16f else 0.07f), RoundedCornerShape(12.dp))
+                        .background(
+                            genderColor.copy(alpha = if (selected) 0.18f else 0.06f),
+                            RoundedCornerShape(12.dp)
+                        )
                         .clickable { onValueChange(option) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = selected, onClick = { onValueChange(option) }, colors = RadioButtonDefaults.colors(selectedColor = genderColor))
-                    Box(Modifier.size(28.dp).background(genderColor.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
-                        Text(genderIcon, color = genderColor, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onValueChange(option) },
+                        colors = RadioButtonDefaults.colors(selectedColor = genderColor)
+                    )
+                    Box(
+                        Modifier.size(28.dp).background(genderColor.copy(alpha = 0.16f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(genderIcon, color = genderColor, fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium)
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(option, color = genderColor, fontWeight = FontWeight.SemiBold)
+                    if (selected) {
+                        Spacer(Modifier.weight(1f))
+                        Text("✓", color = genderColor, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -1609,18 +1624,29 @@ private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
 @Composable
 private fun PreferredLanguageSelector(value: String, onValueChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Preferred language *", color = Navy, fontWeight = FontWeight.SemiBold)
+        Text("Patient WhatsApp language *", color = Navy, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Ku", "En", "Ar").forEach { code ->
-                val color = when (code) {
-                    "Ku" -> Color(0xFF35B56A)
-                    "Ar" -> Color(0xFFE36F83)
-                    else -> Color(0xFF3989D8)
-                }
+            listOf(
+                Triple("Ku", "Kurdish", Color(0xFF16834A)),
+                Triple("En", "English", Color(0xFF2466C4)),
+                Triple("Ar", "Arabic", Color(0xFFB87516))
+            ).forEach { (code, label, color) ->
                 val selected = value == code
-                Box(Modifier.weight(1f).background(color.copy(alpha = if (selected) 0.20f else 0.07f), RoundedCornerShape(12.dp))
-                    .clickable { onValueChange(code) }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .background(
+                            color.copy(alpha = if (selected) 0.17f else 0.05f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onValueChange(code) }
+                        .padding(vertical = 9.dp, horizontal = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(code, color = color, fontWeight = FontWeight.Bold)
+                    Text(label, color = color, fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    if (selected) Text("✓", color = color, fontWeight = FontWeight.Bold)
                 }
             }
         }
