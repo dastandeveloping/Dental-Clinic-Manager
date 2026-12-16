@@ -576,7 +576,7 @@ private fun PatientProfilePage(
                         }
                     }
                     val languageColor = when (patient.preferredLanguage) {
-                        "Ku" -> Color(0xFF35B56A)
+                        "Ku" -> Color(0xFF16834A)
                         "Ar" -> Color(0xFFB87516)
                         else -> Color(0xFF2466C4)
                     }
