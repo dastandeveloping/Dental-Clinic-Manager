@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          SOURCE_ZIP="DentalClinicManager-v2.3.1-Upgrade-Source.zip"
+          SOURCE_ZIP="Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
 
           test -f "$SOURCE_ZIP"
 
@@ -66,6 +66,19 @@ jobs:
           cp "$SOURCE/MainActivity.kt" "$TARGET/"
           cp "$SOURCE/ClinicDatabase.kt" "$TARGET/"
 
+          # The Step 5 foundation contains the supplied Zain Iraq logo asset.
+          LOGO="$PROJECT_ROOT/app/src/main/res/drawable-nodpi/zain_iraq_logo.png"
+          test -s "$LOGO" || {
+            echo "::error::Step 5 foundation is missing zain_iraq_logo.png."
+            exit 1
+          }
+
+          # Guard the requested patient-code and carrier-logo corrections in the
+          # exact source that will be packaged.
+          grep -Fq 'number.toString().padStart(3' "$TARGET/MainActivity.kt"
+          grep -Fq 'startsWith("078")' "$TARGET/MainActivity.kt"
+          grep -Fq 'R.drawable.zain_iraq_logo' "$TARGET/MainActivity.kt"
+
       - name: Verify identity and set upgrade version
         working-directory: ${{ env.PROJECT_ROOT }}
         shell: bash
@@ -77,10 +90,10 @@ jobs:
           source = path.read_text()
           if source.count('applicationId = "com.dastan.dentalclinicmanager"') != 1:
               raise SystemExit("Unexpected applicationId; refusing to package.")
-          if source.count("versionCode = 14") != 1 or source.count('versionName = "2.3.1"') != 1:
-              raise SystemExit("Unexpected source version; refusing to apply upgrade version.")
-          source = source.replace("versionCode = 14", "versionCode = 16", 1)
-          source = source.replace('versionName = "2.3.1"', 'versionName = "2.3.3"', 1)
+          source, code_count = re.subn(r'versionCode\\s*=\\s*\\d+', 'versionCode = 16', source, count=1)
+          source, name_count = re.subn(r'versionName\\s*=\\s*"[^"]+"', 'versionName = "2.3.3"', source, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit("Could not safely set the Step 5 source upgrade version.")
           path.write_text(source)
           print("PASS: package identity preserved; upgrade set to versionCode 16 / versionName 2.3.3")
           PY
