@@ -103,6 +103,31 @@ jobs:
           cp "$BRANCH_DB" "$DB"
           echo "PASS: integrated current Room schema and patient-language migration"
 
+          # Correct the Step 5 patient-code generator before validation/build.
+          python3 - "$MAIN" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          replacements = (
+              ("for (number in 1..9999)", "for (number in 1..999"),
+              ("number.toString().padStart(4, '0')", "number.toString().padStart(3, '0')"),
+              ("A0001-Z9999", "A001-Z999"),
+          )
+          for old, new in replacements:
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected one occurrence of {old!r}; found {count}.")
+              source = source.replace(old, new, 1)
+          old_call = "code = generatePatientCode(patients.map { it.code }.toSet()),"
+          new_call = "code = generatePatientCode(dao.allPatientCodes().toSet()),"
+          if source.count(old_call) == 1:
+              source = source.replace(old_call, new_call, 1)
+          elif new_call not in source:
+              raise SystemExit("Could not safely switch registration to all stored patient codes.")
+          path.write_text(source)
+          print("PASS: patient codes use A001-Z999 and check archived as well as active records")
+          PY
+
           failed=0
           check_file() {
             local path="$1"
@@ -139,9 +164,11 @@ jobs:
           check_file "$MAIN"
           check_file "$DB"
 
-          # Validate the agreed foundation's actual patient-code format and Room schema.
-          # This source uses letter + four digits, not the obsolete three-digit format.
-          check_text "four-character patient code generator" "number.toString().padStart(4" "$MAIN"
+          # Validate the agreed foundation's three-digit patient-code format and Room schema.
+          check_text "three-digit patient code generator" "number.toString().padStart(3" "$MAIN"
+          check_text "unique patient-code lookup" "suspend fun allPatientCodes(): List<String>" "$DB"
+          check_file "$PROJECT/app/src/main/res/drawable-nodpi/zain_iraq_logo.png"
+          check_text "Zain carrier logo display" "R.drawable.zain_iraq_logo" "$MAIN"
           check_text "Room database declaration" "@Database(" "$DB"
           check_text "Room DAO declaration" "interface ClinicDao" "$DB"
           check_text "patient code uniqueness constraint" 'Index(value = ["code"], unique = true)' "$DB"
