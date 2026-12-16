@@ -103,6 +103,54 @@ jobs:
           cp "$BRANCH_DB" "$DB"
           echo "PASS: integrated current Room schema and patient-language migration"
 
+          # Restore the Zain carrier artwork from the confirmed Step 5 Zain source package.
+          ZAIN_SOURCE_ZIP="$GITHUB_WORKSPACE/Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
+          ZAIN_EXTRACT="$RUNNER_TEMP/dental-clinic-zain-source"
+          test -s "$ZAIN_SOURCE_ZIP" || {
+            echo "::error::The Step 5 Zain source package is missing."
+            exit 1
+          }
+          mkdir -p "$ZAIN_EXTRACT"
+          unzip -q "$ZAIN_SOURCE_ZIP" -d "$ZAIN_EXTRACT"
+          LOGO_SOURCE="$(find "$ZAIN_EXTRACT" -type f -path '*/app/src/main/res/drawable-nodpi/zain_iraq_logo.png' -print -quit)"
+          test -n "$LOGO_SOURCE" || {
+            echo "::error::Zain logo asset was not found in the Step 5 Zain source package."
+            exit 1
+          }
+          mkdir -p "$PROJECT/app/src/main/res/drawable-nodpi"
+          cp "$LOGO_SOURCE" "$PROJECT/app/src/main/res/drawable-nodpi/zain_iraq_logo.png"
+          echo "PASS: restored Zain Iraq logo resource"
+
+          # Bring in the verified Zain-aware phone row from the active development source.
+          BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          python3 - "$MAIN" "$BRANCH_MAIN" <<'PY'
+          import pathlib, sys
+          target = pathlib.Path(sys.argv[1])
+          branch = pathlib.Path(sys.argv[2]).read_text()
+          source = target.read_text()
+          start = "@Composable" + chr(10) + "private fun CopyablePhone("
+          end = chr(10) + chr(10) + "private fun toIraqiWhatsAppNumber("
+          def block(text, label):
+              a = text.find(start)
+              b = text.find(end, a + len(start))
+              if a < 0 or b < 0:
+                  raise SystemExit(f"Could not locate {label} CopyablePhone block.")
+              return a, b, text[a:b]
+          _, _, new_block = block(branch, "branch")
+          ta, tb, _ = block(source, "integrated")
+          if "R.drawable.zain_iraq_logo" not in new_block:
+              raise SystemExit("Development CopyablePhone does not render the Zain logo.")
+          source = source[:ta] + new_block + source[tb:]
+          if "import androidx.compose.foundation.Image" not in source:
+              source = source.replace("import androidx.compose.foundation.clickable",
+                                      "import androidx.compose.foundation.Image" + chr(10) + "import androidx.compose.foundation.clickable", 1)
+          if "import androidx.compose.ui.res.painterResource" not in source:
+              source = source.replace("import androidx.compose.ui.platform.LocalContext",
+                                      "import androidx.compose.ui.platform.LocalContext" + chr(10) + "import androidx.compose.ui.res.painterResource", 1)
+          target.write_text(source)
+          print("PASS: integrated Zain carrier detection and logo display")
+          PY
+
           # Correct the Step 5 patient-code generator before validation/build.
           python3 - "$MAIN" <<'PY'
           import pathlib, sys
