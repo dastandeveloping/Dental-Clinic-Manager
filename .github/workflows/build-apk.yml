@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP_NAME="DentalClinicManager-v2.3.2-Integrated-Root-Source-Step5.zip"
+          ZIP_NAME="Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
           ZIP_PATH="$GITHUB_WORKSPACE/$ZIP_NAME"
           EXTRACT_DIR="$RUNNER_TEMP/dental-clinic-step5-extracted"
           PROJECT=""
@@ -163,9 +163,12 @@ jobs:
           )
           for old, new in replacements:
               count = source.count(old)
-              if count != 1:
-                  raise SystemExit(f"Expected one occurrence of {old!r}; found {count}.")
-              source = source.replace(old, new, 1)
+              if count == 1:
+                  source = source.replace(old, new, 1)
+              elif count == 0 and new in source:
+                  pass
+              else:
+                  raise SystemExit(f"Expected one old or new form for {old!r}; found {count}.")
           old_call = "code = generatePatientCode(patients.map { it.code }.toSet()),"
           new_call = "code = generatePatientCode(dao.allPatientCodes().toSet()),"
           if source.count(old_call) == 1:
