@@ -66,12 +66,27 @@ jobs:
           cp "$SOURCE/MainActivity.kt" "$TARGET/"
           cp "$SOURCE/ClinicDatabase.kt" "$TARGET/"
 
-      - name: Verify application identity
+      - name: Verify identity and set upgrade version
         working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
         run: |
+          set -euo pipefail
+          python3 - app/build.gradle.kts <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          if source.count('applicationId = "com.dastan.dentalclinicmanager"') != 1:
+              raise SystemExit("Unexpected applicationId; refusing to package.")
+          if source.count("versionCode = 14") != 1 or source.count('versionName = "2.3.1"') != 1:
+              raise SystemExit("Unexpected source version; refusing to apply upgrade version.")
+          source = source.replace("versionCode = 14", "versionCode = 16", 1)
+          source = source.replace('versionName = "2.3.1"', 'versionName = "2.3.3"', 1)
+          path.write_text(source)
+          print("PASS: package identity preserved; upgrade set to versionCode 16 / versionName 2.3.3")
+          PY
           grep -q 'applicationId = "com.dastan.dentalclinicmanager"' app/build.gradle.kts
-          grep -q 'versionCode = 14' app/build.gradle.kts
-          grep -q 'versionName = "2.3.1"' app/build.gradle.kts
+          grep -q 'versionCode = 16' app/build.gradle.kts
+          grep -q 'versionName = "2.3.3"' app/build.gradle.kts
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -132,7 +147,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Dental-Clinic-Manager-v2.3.1-Patient-Editing-Signed
+          name: Dental-Clinic-Manager-v2.3.3-Patient-Editing-Signed
           path: ${{ env.PROJECT_ROOT }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           compression-level: 0
