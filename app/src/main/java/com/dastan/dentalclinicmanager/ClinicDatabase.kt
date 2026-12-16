@@ -105,6 +105,9 @@ data class OdontogramEntry(
 
 @Dao
 interface ClinicDao {
+    @Query("SELECT code FROM patients")
+    suspend fun allPatientCodes(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addPatient(item: Patient)
 
