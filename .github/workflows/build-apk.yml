@@ -121,36 +121,6 @@ jobs:
           cp "$LOGO_SOURCE" "$PROJECT/app/src/main/res/drawable-nodpi/zain_iraq_logo.png"
           echo "PASS: restored Zain Iraq logo resource"
 
-          # Bring in the verified Zain-aware phone row from the active development source.
-          BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
-          python3 - "$MAIN" "$BRANCH_MAIN" <<'PY'
-          import pathlib, sys
-          target = pathlib.Path(sys.argv[1])
-          branch = pathlib.Path(sys.argv[2]).read_text()
-          source = target.read_text()
-          start = "@Composable" + chr(10) + "private fun CopyablePhone("
-          end = chr(10) + chr(10) + "private fun toIraqiWhatsAppNumber("
-          def block(text, label):
-              a = text.find(start)
-              b = text.find(end, a + len(start))
-              if a < 0 or b < 0:
-                  raise SystemExit(f"Could not locate {label} CopyablePhone block.")
-              return a, b, text[a:b]
-          _, _, new_block = block(branch, "branch")
-          ta, tb, _ = block(source, "integrated")
-          if "R.drawable.zain_iraq_logo" not in new_block:
-              raise SystemExit("Development CopyablePhone does not render the Zain logo.")
-          source = source[:ta] + new_block + source[tb:]
-          if "import androidx.compose.foundation.Image" not in source:
-              source = source.replace("import androidx.compose.foundation.clickable",
-                                      "import androidx.compose.foundation.Image" + chr(10) + "import androidx.compose.foundation.clickable", 1)
-          if "import androidx.compose.ui.res.painterResource" not in source:
-              source = source.replace("import androidx.compose.ui.platform.LocalContext",
-                                      "import androidx.compose.ui.platform.LocalContext" + chr(10) + "import androidx.compose.ui.res.painterResource", 1)
-          target.write_text(source)
-          print("PASS: integrated Zain carrier detection and logo display")
-          PY
-
           # Correct the Step 5 patient-code generator before validation/build.
           python3 - "$MAIN" <<'PY'
           import pathlib, sys
