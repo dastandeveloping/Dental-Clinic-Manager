@@ -120,6 +120,26 @@ private fun ClinicApp() {
         }
     }
 
+    val galleryAlbumPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris: List<Uri> ->
+        val patient = selectedPatient
+        if (patient != null && uris.isNotEmpty()) {
+            scope.launch {
+                uris.forEach { uri ->
+                    dao.addAttachment(
+                        PatientAttachment(
+                            patientCode = patient.code,
+                            displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Gallery photo",
+                            uri = uri.toString(),
+                            mimeType = context.contentResolver.getType(uri) ?: "image/*"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     val patients by dao.patients().collectAsState(initial = emptyList())
     val appointments by dao.appointments().collectAsState(initial = emptyList())
     val payments by dao.payments().collectAsState(initial = emptyList())
@@ -302,6 +322,11 @@ private fun ClinicApp() {
                                 onRecordInvoicePayment = { paymentInvoice = it },
                                 onOpenOdontogram = { screen = "odontogram" },
                                 onAddAttachment = { attachmentPicker.launch(arrayOf("image/*", "application/pdf", "*/*")) },
+                                onAddFromGallery = { galleryAlbumPicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                    )
+                                ) },
                                 onOpenAttachment = { attachment ->
                                     val intent = Intent(Intent.ACTION_VIEW).apply {
                                         setDataAndType(Uri.parse(attachment.uri), attachment.mimeType)
@@ -690,6 +715,7 @@ private fun PatientProfilePage(
     onRecordInvoicePayment: (Invoice) -> Unit,
     onOpenOdontogram: () -> Unit,
     onAddAttachment: () -> Unit,
+    onAddFromGallery: () -> Unit,
     onOpenAttachment: (PatientAttachment) -> Unit,
     onDeleteAttachment: (PatientAttachment) -> Unit
 ) {
@@ -782,8 +808,13 @@ private fun PatientProfilePage(
         } }
         item { ProfileSection("Patient documents (${attachments.size})") {
             Text("Files added here stay linked to patient ID ${patient.code}.", color = Sage)
-            Button(onClick = onAddAttachment, colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
-                Text("＋ Add photo / X-ray / PDF / document")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onAddAttachment, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                    Text("＋ Add documents")
+                }
+                OutlinedButton(onClick = onAddFromGallery, modifier = Modifier.weight(1f)) {
+                    Text("＋ Gallery albums")
+                }
             }
             if (attachments.isEmpty()) Text("No documents uploaded yet.")
             attachments.forEach { file ->
