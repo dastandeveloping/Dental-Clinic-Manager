@@ -95,6 +95,46 @@ private fun ClinicApp() {
     var paymentInvoice by remember { mutableStateOf<Invoice?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
     var selectedPatient by remember { mutableStateOf<Patient?>(null) }
+    var importPreview by remember { mutableStateOf<List<Patient>?>(null) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
+    val patientJsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Cannot read selected file") }
+            }
+            readResult.onSuccess { raw ->
+                runCatching {
+                    val root = raw.trim()
+                    val array = when {
+                        root.startsWith("[") -> org.json.JSONArray(root)
+                        root.startsWith("{") -> org.json.JSONObject(root).optJSONArray("patients") ?: error("JSON object must contain a 'patients' array")
+                        else -> error("Invalid JSON file")
+                    }
+                    val parsed = buildList {
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            val code = item.optString("code").trim().uppercase()
+                            val name = item.optString("name").trim()
+                            if (code.matches(Regex("[A-Z][0-9]{3}")) && name.isNotBlank()) add(
+                                Patient(
+                                    code = code, name = name,
+                                    phone = item.optString("phone"), age = item.optString("age"),
+                                    dateOfBirth = item.optString("dateOfBirth"), gender = item.optString("gender"),
+                                    preferredLanguage = item.optString("preferredLanguage", "En"),
+                                    phone2 = item.optString("phone2"), specialty = item.optString("specialty", "General"),
+                                    medicalHistory = item.optString("medicalHistory"), notes = item.optString("notes"),
+                                    archived = item.optBoolean("archived", false)
+                                )
+                            )
+                        }
+                    }
+                    if (parsed.isEmpty()) error("No valid patients found. Each needs a name and code such as A001.")
+                    importPreview = parsed
+                    importMessage = null
+                }.onFailure { importMessage = it.localizedMessage ?: "Invalid patient data" }
+            }.onFailure { importMessage = it.localizedMessage ?: "Unable to read file" }
+        }
+    }
 
     val attachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -338,6 +378,7 @@ private fun ClinicApp() {
                         "patients" -> PatientPage(
                             strings = strings, patients = patients,
                             onAdd = { showPatientDialog = true },
+                            onImport = { patientJsonPicker.launch(arrayOf("application/json", "text/*", "*/*")) },
                             onOpen = { selectedPatient = it; screen = "patientDetail" }
                         )
                         "patientDetail" -> selectedPatient?.let { patient ->
@@ -427,6 +468,47 @@ private fun ClinicApp() {
                 }
             }
         }
+    }
+
+    importMessage?.let { message ->
+        AlertDialog(onDismissRequest = { importMessage = null }, title = { Text("Patient import") },
+            text = { Text(message) }, confirmButton = { TextButton(onClick = { importMessage = null }) { Text("OK") } })
+    }
+    importPreview?.let { preview ->
+        val existingCodes = patients.map { it.code }.toSet()
+        val newCount = preview.count { it.code !in existingCodes }
+        val duplicateCount = preview.size - newCount
+        AlertDialog(
+            onDismissRequest = { importPreview = null },
+            title = { Text("Preview patient import") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text("Found ${preview.size} valid patients.")
+                    Text("$newCount new · $duplicateCount duplicate codes")
+                    preview.take(20).forEach { Text("${it.code} · ${it.name}", style = MaterialTheme.typography.bodySmall) }
+                    if (preview.size > 20) Text("And ${preview.size - 20} more…")
+                    Text("Existing patient codes will be skipped. Existing records will not be overwritten.", color = Sage)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val codes = dao.allPatientCodes().toMutableSet()
+                        var added = 0
+                        var skipped = 0
+                        preview.forEach { item ->
+                            if (item.code in codes) skipped++
+                            else runCatching { dao.addPatient(item) }
+                                .onSuccess { codes.add(item.code); added++ }
+                                .onFailure { skipped++ }
+                        }
+                        importPreview = null
+                        importMessage = "Import complete: $added added, $skipped skipped."
+                    }
+                }) { Text("Import new patients") }
+            },
+            dismissButton = { TextButton(onClick = { importPreview = null }) { Text("Cancel") } }
+        )
     }
 
     if (showExitDialog) {
@@ -748,6 +830,7 @@ private fun PatientPage(
     strings: (String) -> String,
     patients: List<Patient>,
     onAdd: () -> Unit,
+    onImport: () -> Unit,
     onOpen: (Patient) -> Unit
 ) {
     val context = LocalContext.current
@@ -756,6 +839,7 @@ private fun PatientPage(
     var selectedCategory by remember { mutableStateOf("All") }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageHeader(strings("patients"), strings("addPatient"), onAdd)
+        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("📂  Import Patient Data (JSON)") }
         OutlinedTextField(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
             singleLine = true, label = { Text("Search name, patient code, or phone number") },
