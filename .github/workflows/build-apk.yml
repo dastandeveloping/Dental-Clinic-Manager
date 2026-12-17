@@ -579,7 +579,7 @@ jobs:
           # changes must happen only through the TopAppBar globe menu.
           b0, b1 = function_block(branch, "Dashboard", "development source")
           t0, t1 = function_block(target, "Dashboard", "Step 5 source")
-          target = target[:t0] + branch[b0:b1].rstrip() + "\\n" + target[t1:]
+          target = target[:t0] + branch[b0:b1].rstrip() + "\n" + target[t1:]
           print("PASS: replaced Dashboard and removed inline language selector")
 
           # Replace these four composables as a matched set. The old ZIP can contain
