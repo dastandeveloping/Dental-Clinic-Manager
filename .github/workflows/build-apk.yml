@@ -665,7 +665,7 @@ jobs:
                   raise SystemExit("Cannot place patient folder import helper.")
               target = target.replace(folder_helper_end, folder_helper + folder_helper_end, 1)
           if "import android.provider.DocumentsContract" not in target:
-              target = target.replace("import android.net.Uri", "import android.net.Uri\\nimport android.provider.DocumentsContract", 1)
+              target = target.replace("import android.net.Uri", "import android.net.Uri\nimport android.provider.DocumentsContract", 1)
           print("PASS: merged recursive patient folder import and path preservation")
           print("PASS: merged patient profile Gallery albums and folder callbacks")
 
