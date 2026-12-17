@@ -598,6 +598,19 @@ jobs:
           b0, b1 = function_block(branch, "Dashboard", "development source")
           t0, t1 = function_block(target, "Dashboard", "Step 5 source")
           target = target[:t0] + branch[b0:b1].rstrip() + "\n" + target[t1:]
+          # Replace the Dashboard call site as a matched pair. The integrated ZIP
+          # may pass obsolete language/onLanguage parameters not accepted by the
+          # current Dashboard composable.
+          home_marker = '                        "home" -> Dashboard('
+          patients_marker = '                        "patients" -> PatientPage('
+          bh0 = branch.find(home_marker)
+          bh1 = branch.find(patients_marker, bh0 + len(home_marker))
+          th0 = target.find(home_marker)
+          th1 = target.find(patients_marker, th0 + len(home_marker))
+          if min(bh0, bh1, th0, th1) < 0:
+              raise SystemExit("Could not locate Dashboard invocation in source.")
+          target = target[:th0] + branch[bh0:bh1] + target[th1:]
+          print("PASS: replaced Dashboard call site to match its current signature")
           print("PASS: replaced Dashboard and removed inline language selector")
 
           # Merge the Gallery album multi-select launcher into the APK source.
