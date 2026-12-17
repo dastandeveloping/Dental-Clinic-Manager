@@ -635,7 +635,7 @@ jobs:
               scope_line = "    val scope = rememberCoroutineScope()"
               if scope_line not in target:
                   raise SystemExit("Cannot insert global app-language state: coroutine scope anchor missing")
-              target = target.replace(scope_line, scope_line + "\\n\\n" + branch[bs:be], 1)
+              target = target.replace(scope_line, scope_line + "\n\n" + branch[bs:be], 1)
           print("PASS: merged persisted global app-language state")
 
           direction_start = "    val direction = if (language == AppLanguage.ENGLISH) LayoutDirection.Ltr else LayoutDirection.Rtl"
@@ -651,10 +651,10 @@ jobs:
               tde += len(direction_end)
               target = target[:tds] + branch[ds:de] + target[tde:]
           else:
-              theme_anchor = "    MaterialTheme("\n
+              theme_anchor = "    MaterialTheme("
               if theme_anchor not in target:
                   raise SystemExit("Cannot insert global language direction setup")
-              target = target.replace(theme_anchor, branch[ds:de] + "\\n\\n" + theme_anchor, 1)
+              target = target.replace(theme_anchor, branch[ds:de] + "\n\n" + theme_anchor, 1)
           print("PASS: merged global language direction and translation binding")
 
           # Replace the entire TopAppBar slot, retaining all other Scaffold slots.
