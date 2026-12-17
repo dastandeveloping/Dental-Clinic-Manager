@@ -600,6 +600,45 @@ jobs:
           target = target[:t0] + branch[b0:b1].rstrip() + "\n" + target[t1:]
           print("PASS: replaced Dashboard and removed inline language selector")
 
+          # Merge the Gallery album multi-select launcher into the APK source.
+          gallery_start = "    val galleryAlbumPicker = rememberLauncherForActivityResult("
+          gallery_end = "    val patients by dao.patients().collectAsState(initial = emptyList())"
+          def extract_gallery_picker(source, label):
+              x = source.find(gallery_start)
+              y = source.find(gallery_end, x + len(gallery_start))
+              if x < 0 or y < 0:
+                  raise SystemExit(f"Missing {label} Gallery album picker block.")
+              return x, y
+          gx0, gx1 = extract_gallery_picker(branch, "development")
+          tx0, tx1 = extract_gallery_picker(target, "Step 5") if gallery_start in target else (-1, -1)
+          gallery_block = branch[gx0:gx1]
+          if "PickMultipleVisualMedia()" not in gallery_block:
+              raise SystemExit("Gallery album picker is not using Android Photo Picker.")
+          if tx0 >= 0:
+              target = target[:tx0] + gallery_block + target[tx1:]
+          else:
+              patient_anchor = "    val patients by dao.patients().collectAsState(initial = emptyList())"
+              if patient_anchor not in target:
+                  raise SystemExit("Cannot insert Gallery picker before patient state.")
+              target = target.replace(patient_anchor, gallery_block + patient_anchor, 1)
+          print("PASS: merged Android Gallery album multi-select picker")
+
+          # Replace the patient profile so the Gallery albums action is visible.
+          pb0, pb1 = function_block(branch, "PatientProfilePage", "development source")
+          pt0, pt1 = function_block(target, "PatientProfilePage", "Step 5 source")
+          target = target[:pt0] + branch[pb0:pb1].rstrip() + "\n" + target[pt1:]
+          gallery_call_old = 'onAddAttachment = { attachmentPicker.launch(arrayOf("image/*", "application/pdf", "*/*")) },'
+          gallery_call_new = gallery_call_old + '''
+                                  onAddFromGallery = { galleryAlbumPicker.launch(
+                                      androidx.activity.result.PickVisualMediaRequest(
+                                          ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                      )
+                                  ) },'''
+          if gallery_call_old not in target:
+              raise SystemExit("Patient attachment picker call site missing.")
+          target = target.replace(gallery_call_old, gallery_call_new, 1)
+          print("PASS: merged patient profile Gallery albums button and callback")
+
           # Replace these four composables as a matched set. The old ZIP can contain
           # the text/helper declarations while its dialogs still omit the controls.
           for name in ("GenderSelector", "PreferredLanguageSelector", "EditPatientDialog", "PatientDialog"):
