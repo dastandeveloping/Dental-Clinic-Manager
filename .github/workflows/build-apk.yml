@@ -574,6 +574,14 @@ jobs:
               end = min(candidates) if candidates else len(source)
               return start, end
 
+          # Use the clean Dashboard from this development branch. The Step 5
+          # archive may contain an obsolete inline language selector; language
+          # changes must happen only through the TopAppBar globe menu.
+          b0, b1 = function_block(branch, "Dashboard", "development source")
+          t0, t1 = function_block(target, "Dashboard", "Step 5 source")
+          target = target[:t0] + branch[b0:b1].rstrip() + "\\n" + target[t1:]
+          print("PASS: replaced Dashboard and removed inline language selector")
+
           # Replace these four composables as a matched set. The old ZIP can contain
           # the text/helper declarations while its dialogs still omit the controls.
           for name in ("GenderSelector", "PreferredLanguageSelector", "EditPatientDialog", "PatientDialog"):
