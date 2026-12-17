@@ -617,26 +617,61 @@ jobs:
           elif target.count(error_state) > 1:
               raise SystemExit("Duplicate patientSaveError state declarations")
 
-          # Merge the global app-language selector separately from patient language.
-          # State is persisted in app_settings and controls the TopAppBar globe menu.
-          state_start = "    val appSettings = remember { context.getSharedPreferences(\"app_settings\", android.content.Context.MODE_PRIVATE) }"
-          state_end = "    var showLanguageMenu by remember { mutableStateOf(false) }"
-          bs = branch.find(state_start)
-          be = branch.find(state_end, bs)
-          if bs < 0 or be < 0:
-              raise SystemExit("Global app-language state is missing from development source")
-          be += len(state_end)
-          ts = target.find(state_start)
-          te = target.find(state_end, ts) if ts >= 0 else -1
-          if ts >= 0 and te >= 0:
-              te += len(state_end)
-              target = target[:ts] + branch[bs:be] + target[te:]
-          else:
-              scope_line = "    val scope = rememberCoroutineScope()"
+          # Merge global app-language controls while REUSING the language state
+          # already present in the Step 5 source. Never introduce a second variable.
+          app_settings_line = "    val appSettings = remember { context.getSharedPreferences(\"app_settings\", android.content.Context.MODE_PRIVATE) }"
+          scope_line = "    val scope = rememberCoroutineScope()"
+          if app_settings_line not in target:
               if scope_line not in target:
-                  raise SystemExit("Cannot insert global app-language state: coroutine scope anchor missing")
-              target = target.replace(scope_line, scope_line + "\n\n" + branch[bs:be], 1)
-          print("PASS: merged persisted global app-language state")
+                  raise SystemExit("Cannot add app settings: coroutine scope anchor missing")
+              target = target.replace(scope_line, scope_line + "\n" + app_settings_line, 1)
+
+          def kotlin_block(source, marker):
+              a = source.find(marker)
+              if a < 0:
+                  raise SystemExit("Missing Kotlin block: " + marker)
+              brace = source.find("{", a)
+              if brace < 0:
+                  raise SystemExit("Missing opening brace for Kotlin block: " + marker)
+              depth = 0
+              for pos in range(brace, len(source)):
+                  if source[pos] == "{":
+                      depth += 1
+                  elif source[pos] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return source[a:pos + 1]
+              raise SystemExit("Unclosed Kotlin block: " + marker)
+
+          def replace_kotlin_block(source, marker, new_block):
+              old_block = kotlin_block(source, marker)
+              return source.replace(old_block, new_block, 1)
+
+          # Step 5 already has language; replace its initializer with the
+          # persisted version from development source instead of adding another.
+          language_marker = "    var language by remember {"
+          branch_language = kotlin_block(branch, language_marker)
+          target = replace_kotlin_block(target, language_marker, branch_language)
+
+          # Add/replace only the handler function. It updates the existing state.
+          change_marker = "    fun changeAppLanguage(value: AppLanguage) {"
+          branch_change = kotlin_block(branch, change_marker)
+          if change_marker in target:
+              target = replace_kotlin_block(target, change_marker, branch_change)
+          else:
+              target = target.replace(branch_language, branch_language + "\n\n" + branch_change, 1)
+
+          menu_state = "    var showLanguageMenu by remember { mutableStateOf(false) }"
+          if menu_state not in target:
+              target = target.replace(branch_language, branch_language + "\n" + menu_state, 1)
+
+          if target.count("    var language by remember {") != 1:
+              raise SystemExit("Global app-language state must be declared exactly once")
+          if target.count(change_marker) != 1:
+              raise SystemExit("Global app-language change handler must be declared exactly once")
+          if target.count(menu_state) != 1:
+              raise SystemExit("Global language menu state must be declared exactly once")
+          print("PASS: reused existing Step 5 language state and added persistence/menu state")
 
           direction_start = "    val direction = if (language == AppLanguage.ENGLISH) LayoutDirection.Ltr else LayoutDirection.Rtl"
           direction_end = "    val strings: (String) -> String = { tr(language, it) }"
@@ -657,7 +692,7 @@ jobs:
               target = target.replace(theme_anchor, branch[ds:de] + "\n\n" + theme_anchor, 1)
           print("PASS: merged global language direction and translation binding")
 
-          # Replace the entire TopAppBar slot, retaining all other Scaffold slots.
+          # Replace the complete TopAppBar slot, preserving the rest of Scaffold.
           top_start = "                topBar = {"
           bottom_start = "                bottomBar = {"
           bts = branch.find(top_start)
@@ -667,9 +702,8 @@ jobs:
           if min(bts, bte, tts, tte) < 0:
               raise SystemExit("TopAppBar merge anchors are missing")
           target = target[:tts] + branch[bts:bte] + target[tte:]
-          print("PASS: merged TopAppBar globe icon and English/Kurdish/Arabic menu")
+          print("PASS: merged TopAppBar globe icon and language menu")
 
-          # Guard against another APK that contains patient language but omits app language.
           for required in (
               'IconButton(onClick = { showLanguageMenu = true })',
               'Text("🌐"',
@@ -680,7 +714,8 @@ jobs:
           ):
               if required not in target:
                   raise SystemExit("FAILED global app-language selector check: " + required)
-          print("PASS: global app-language globe and all three menu choices are wired")
+          print("PASS: global app-language globe, persistence, and all three choices are wired")
+
           # Validate that both registration and editing actually display and save
           # the selectors. Presence of DEX strings alone is not sufficient.
           checks = {
