@@ -96,24 +96,26 @@ private fun ClinicApp() {
     var selectedPatient by remember { mutableStateOf<Patient?>(null) }
 
     val attachmentPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
         val patient = selectedPatient
-        if (uri != null && patient != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: SecurityException) { }
+        if (patient != null && uris.isNotEmpty()) {
             scope.launch {
-                dao.addAttachment(
-                    PatientAttachment(
-                        patientCode = patient.code,
-                        displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Patient document",
-                        uri = uri.toString(),
-                        mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                uris.forEach { uri ->
+                    try {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: SecurityException) { }
+                    dao.addAttachment(
+                        PatientAttachment(
+                            patientCode = patient.code,
+                            displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Patient document",
+                            uri = uri.toString(),
+                            mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                        )
                     )
-                )
+                }
             }
         }
     }
