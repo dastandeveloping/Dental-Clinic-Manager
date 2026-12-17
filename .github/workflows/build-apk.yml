@@ -646,11 +646,28 @@ jobs:
                                       androidx.activity.result.PickVisualMediaRequest(
                                           ActivityResultContracts.PickVisualMedia.ImageAndVideo
                                       )
-                                  ) },'''
+                                  ) },
+                                  onAddFolder = { patientFolderPicker.launch(null) },'''
           if gallery_call_old not in target:
               raise SystemExit("Patient attachment picker call site missing.")
           target = target.replace(gallery_call_old, gallery_call_new, 1)
-          print("PASS: merged patient profile Gallery albums button and callback")
+
+          # Merge recursive SAF tree import support and its Android DocumentsContract import.
+          folder_helper_start = "private data class PatientFolderFile("
+          folder_helper_end = "private fun navSymbol(route: String) = when (route) {"
+          fh0 = branch.find(folder_helper_start)
+          fh1 = branch.find(folder_helper_end, fh0 + len(folder_helper_start))
+          if fh0 < 0 or fh1 < 0:
+              raise SystemExit("Patient folder import helper is missing in development source.")
+          folder_helper = branch[fh0:fh1]
+          if folder_helper_start not in target:
+              if folder_helper_end not in target:
+                  raise SystemExit("Cannot place patient folder import helper.")
+              target = target.replace(folder_helper_end, folder_helper + folder_helper_end, 1)
+          if "import android.provider.DocumentsContract" not in target:
+              target = target.replace("import android.net.Uri", "import android.net.Uri\\nimport android.provider.DocumentsContract", 1)
+          print("PASS: merged recursive patient folder import and path preservation")
+          print("PASS: merged patient profile Gallery albums and folder callbacks")
 
           # Replace these four composables as a matched set. The old ZIP can contain
           # the text/helper declarations while its dialogs still omit the controls.
