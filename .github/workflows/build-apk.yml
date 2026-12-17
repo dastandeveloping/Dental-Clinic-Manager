@@ -617,6 +617,70 @@ jobs:
           elif target.count(error_state) > 1:
               raise SystemExit("Duplicate patientSaveError state declarations")
 
+          # Merge the global app-language selector separately from patient language.
+          # State is persisted in app_settings and controls the TopAppBar globe menu.
+          state_start = "    val appSettings = remember { context.getSharedPreferences(\"app_settings\", android.content.Context.MODE_PRIVATE) }"
+          state_end = "    var showLanguageMenu by remember { mutableStateOf(false) }"
+          bs = branch.find(state_start)
+          be = branch.find(state_end, bs)
+          if bs < 0 or be < 0:
+              raise SystemExit("Global app-language state is missing from development source")
+          be += len(state_end)
+          ts = target.find(state_start)
+          te = target.find(state_end, ts) if ts >= 0 else -1
+          if ts >= 0 and te >= 0:
+              te += len(state_end)
+              target = target[:ts] + branch[bs:be] + target[te:]
+          else:
+              scope_line = "    val scope = rememberCoroutineScope()"
+              if scope_line not in target:
+                  raise SystemExit("Cannot insert global app-language state: coroutine scope anchor missing")
+              target = target.replace(scope_line, scope_line + "\\n\\n" + branch[bs:be], 1)
+          print("PASS: merged persisted global app-language state")
+
+          direction_start = "    val direction = if (language == AppLanguage.ENGLISH) LayoutDirection.Ltr else LayoutDirection.Rtl"
+          direction_end = "    val strings: (String) -> String = { tr(language, it) }"
+          ds = branch.find(direction_start)
+          de = branch.find(direction_end, ds)
+          if ds < 0 or de < 0:
+              raise SystemExit("Global app-language layout direction setup is missing")
+          de += len(direction_end)
+          tds = target.find(direction_start)
+          tde = target.find(direction_end, tds) if tds >= 0 else -1
+          if tds >= 0 and tde >= 0:
+              tde += len(direction_end)
+              target = target[:tds] + branch[ds:de] + target[tde:]
+          else:
+              theme_anchor = "    MaterialTheme("\n
+              if theme_anchor not in target:
+                  raise SystemExit("Cannot insert global language direction setup")
+              target = target.replace(theme_anchor, branch[ds:de] + "\\n\\n" + theme_anchor, 1)
+          print("PASS: merged global language direction and translation binding")
+
+          # Replace the entire TopAppBar slot, retaining all other Scaffold slots.
+          top_start = "                topBar = {"
+          bottom_start = "                bottomBar = {"
+          bts = branch.find(top_start)
+          bte = branch.find(bottom_start, bts)
+          tts = target.find(top_start)
+          tte = target.find(bottom_start, tts)
+          if min(bts, bte, tts, tte) < 0:
+              raise SystemExit("TopAppBar merge anchors are missing")
+          target = target[:tts] + branch[bts:bte] + target[tte:]
+          print("PASS: merged TopAppBar globe icon and English/Kurdish/Arabic menu")
+
+          # Guard against another APK that contains patient language but omits app language.
+          for required in (
+              'IconButton(onClick = { showLanguageMenu = true })',
+              'Text("🌐"',
+              'AppLanguage.ENGLISH to "English"',
+              'AppLanguage.KURDISH to "کوردی"',
+              'AppLanguage.ARABIC to "العربية"',
+              'appSettings.edit().putString("app_language", value.name).apply()',
+          ):
+              if required not in target:
+                  raise SystemExit("FAILED global app-language selector check: " + required)
+          print("PASS: global app-language globe and all three menu choices are wired")
           # Validate that both registration and editing actually display and save
           # the selectors. Presence of DEX strings alone is not sufficient.
           checks = {
