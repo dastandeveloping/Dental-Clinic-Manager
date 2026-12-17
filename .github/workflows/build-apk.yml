@@ -541,6 +541,133 @@ jobs:
             exit 1
           }
 
+          echo "Merging current patient registration and edit dialogs from development source."
+          BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          python3 - "$MAIN" "$BRANCH_MAIN" <<'PY'
+          import pathlib, sys
+          target_path = pathlib.Path(sys.argv[1])
+          branch_path = pathlib.Path(sys.argv[2])
+          target = target_path.read_text(encoding="utf-8")
+          branch = branch_path.read_text(encoding="utf-8")
+
+          def function_block(source, name, label):
+              token = f"private fun {name}("
+              pos = source.find(token)
+              if pos < 0:
+                  raise SystemExit(f"{label}: missing {name} declaration")
+              if source.find(token, pos + len(token)) >= 0:
+                  raise SystemExit(f"{label}: duplicate {name} declarations")
+              line_start = source.rfind("\n", 0, pos) + 1
+              start = line_start
+              previous_start = source.rfind("\n", 0, max(0, line_start - 1)) + 1
+              previous = source[previous_start:line_start - 1].strip()
+              if previous == "@Composable":
+                  start = previous_start
+                  opt_start = source.rfind("\n", 0, max(0, previous_start - 1)) + 1
+                  opt_line = source[opt_start:previous_start - 1].strip()
+                  if opt_line.startswith("@OptIn("):
+                      start = opt_start
+              candidates = [
+                  p for marker in ("\n@Composable\nprivate fun ", "\n@OptIn(")
+                  if (p := source.find(marker, pos + len(token))) >= 0
+              ]
+              end = min(candidates) if candidates else len(source)
+              return start, end
+
+          # Replace these four composables as a matched set. The old ZIP can contain
+          # the text/helper declarations while its dialogs still omit the controls.
+          for name in ("GenderSelector", "PreferredLanguageSelector", "EditPatientDialog", "PatientDialog"):
+              b0, b1 = function_block(branch, name, "development source")
+              new_block = branch[b0:b1].rstrip() + "\n"
+              try:
+                  t0, t1 = function_block(target, name, "Step 5 source")
+                  target = target[:t0] + new_block + target[t1:]
+              except SystemExit as error:
+                  if "missing " not in str(error):
+                      raise
+                  marker = "@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nprivate fun AppointmentDialog("
+                  insert_at = target.find(marker)
+                  if insert_at < 0:
+                      raise SystemExit(f"Cannot insert {name}: AppointmentDialog anchor is missing")
+                  target = target[:insert_at] + new_block + "\n" + target[insert_at:]
+              print(f"PASS: merged current {name} composable")
+
+          # Merge the patient-dialog invocation/callbacks too, so the current
+          # 11-field form signature is connected to Room writes and edit updates.
+          start_marker = "    if (showPatientDialog) {"
+          end_marker = "    if (showAppointmentDialog) {"
+          branch_start = branch.find(start_marker)
+          branch_end = branch.find(end_marker, branch_start + len(start_marker))
+          target_start = target.find(start_marker)
+          target_end = target.find(end_marker, target_start + len(start_marker))
+          if min(branch_start, branch_end, target_start, target_end) < 0:
+              raise SystemExit("Patient registration/edit call-site block could not be located")
+          if branch.find(start_marker, branch_start + len(start_marker)) >= 0:
+              raise SystemExit("Duplicate patient registration call-site block in development source")
+          target = target[:target_start] + branch[branch_start:branch_end] + target[target_end:]
+          print("PASS: merged registration/edit persistence and save-error feedback")
+
+          # Ensure state used by save-error feedback exists exactly once.
+          state_marker = "    var showEditPatientDialog by remember { mutableStateOf(false) }"
+          error_state = "    var patientSaveError by remember { mutableStateOf<String?>(null) }"
+          if target.count(error_state) == 0:
+              if state_marker not in target:
+                  raise SystemExit("Could not place patientSaveError state safely")
+              target = target.replace(state_marker, state_marker + "\n" + error_state, 1)
+          elif target.count(error_state) > 1:
+              raise SystemExit("Duplicate patientSaveError state declarations")
+
+          # Validate that both registration and editing actually display and save
+          # the selectors. Presence of DEX strings alone is not sufficient.
+          checks = {
+              "registration gender selector": (
+                  "private fun PatientDialog(",
+                  "GenderSelector(value = gender, onValueChange = { gender = it })"),
+              "registration preferred-language selector": (
+                  "private fun PatientDialog(",
+                  "PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })"),
+              "edit gender selector": (
+                  "private fun EditPatientDialog(",
+                  "GenderSelector(value = gender, onValueChange = { gender = it })"),
+              "edit preferred-language selector": (
+                  "private fun EditPatientDialog(",
+                  "PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })"),
+          }
+          for label, (function_name, required) in checks.items():
+              a = target.find(function_name)
+              next_candidates = [
+                  p for marker in ("\n@Composable\nprivate fun ", "\n@OptIn(")
+                  if (p := target.find(marker, a + len(function_name))) >= 0
+              ]
+              b = min(next_candidates) if next_candidates else len(target)
+              if a < 0 or required not in target[a:b]:
+                  raise SystemExit(f"FAILED patient form check: {label}")
+              print(f"PASS: {label}")
+
+          for required in (
+              "Text(\"Gender *\"", "Text(\"Patient WhatsApp language *\"",
+              "listOf(\"Male\", \"Female\")",
+              'Triple("Ku", "Kurdish", Color(0xFF16834A))',
+              'Triple("En", "English", Color(0xFF2466C4))',
+              'Triple("Ar", "Arabic", Color(0xFFB87516))',
+              "gender = gender", "preferredLanguage = preferredLanguage",
+          ):
+              if required not in target:
+                  raise SystemExit("FAILED patient selector implementation check: " + required)
+          print("PASS: all patient selector labels, options, and save bindings are present")
+
+          target_path.write_text(target, encoding="utf-8")
+          PY
+          grep -Fq 'GenderSelector(value = gender, onValueChange = { gender = it })' "$MAIN" || {
+            echo "::error::Patient registration gender control is not connected in merged APK source."
+            exit 1
+          }
+          grep -Fq 'PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })' "$MAIN" || {
+            echo "::error::Patient preferred-language control is not connected in merged APK source."
+            exit 1
+          }
+          echo "PASS: patient form controls are merged and connected before APK compilation."
+
           echo "Copying validated Android project while preserving repository workflows."
           rsync -a --exclude='.github/' "$PROJECT/" "$GITHUB_WORKSPACE/"
           echo "Source extraction, correction, and validation completed successfully."
