@@ -452,6 +452,82 @@ jobs:
                   raise SystemExit("Messaging helper missing after merge: " + required)
           if target_source.count("private fun appointmentReminderMessage(") != 1:
               raise SystemExit("Expected exactly one appointmentReminderMessage declaration.")
+          # Merge Patient Media Export from the development branch into the
+          # agreed ZIP foundation so the built APK contains the same feature.
+          for required_import in (
+              "import kotlinx.coroutines.Dispatchers",
+              "import kotlinx.coroutines.withContext",
+              "import java.util.zip.ZipEntry",
+              "import java.util.zip.ZipOutputStream",
+          ):
+              if required_import not in target_source:
+                  target_source = target_source.replace(
+                      "import kotlinx.coroutines.launch",
+                      "import kotlinx.coroutines.launch\n" + required_import,
+                      1,
+                  )
+
+          attachment_marker = "    val patientAttachments by dao.attachments().collectAsState(initial = emptyList())"
+          state_start = branch_source.find("    val mediaToExport =")
+          state_end = branch_source.find("\n    BackHandler {", state_start)
+          if attachment_marker not in target_source or state_start < 0 or state_end < 0:
+              raise SystemExit("Could not locate Patient Media Export state/launcher.")
+          media_state = branch_source[state_start:state_end]
+          if "val mediaExportLauncher" not in media_state or "CreateDocument" not in media_state:
+              raise SystemExit("Patient Media Export document picker is incomplete.")
+          if "val mediaExportLauncher" not in target_source:
+              target_source = target_source.replace(
+                  attachment_marker,
+                  attachment_marker + "\n" + media_state,
+                  1,
+              )
+
+          if '"media" to "Patient media"' not in target_source:
+              target_source = target_source.replace(
+                  '"payments" to "payments"',
+                  '"payments" to "payments",\n                            "media" to "Patient media"',
+                  1,
+              )
+
+          media_route_start = branch_source.find('                        "media" -> PatientMediaExportPage(')
+          media_route_end = branch_source.find("\n                        )", media_route_start)
+          if media_route_start < 0 or media_route_end < 0:
+              raise SystemExit("Could not locate Patient Media Export navigation route.")
+          media_route = branch_source[media_route_start:media_route_end + len("\n                        )")]
+          payment_route = '                        "payments" -> PaymentPage(strings, payments)'
+          if '"media" -> PatientMediaExportPage(' not in target_source:
+              if payment_route not in target_source:
+                  raise SystemExit("Could not locate Payments route for media route insertion.")
+              target_source = target_source.replace(payment_route, payment_route + "\n" + media_route, 1)
+
+          if '    "media" -> "▣"' not in target_source:
+              target_source = target_source.replace(
+                  '    "payments" -> "¤"',
+                  '    "payments" -> "¤"\n    "media" -> "▣"',
+                  1,
+              )
+
+          media_page_start = branch_source.find("@Composable\nprivate fun PatientMediaExportPage(")
+          media_page_end = branch_source.find("\nprivate fun navSymbol(", media_page_start)
+          if media_page_start < 0 or media_page_end < 0:
+              raise SystemExit("Could not locate PatientMediaExportPage composable.")
+          media_page = branch_source[media_page_start:media_page_end]
+          if "private fun PatientMediaExportPage(" not in target_source:
+              nav_marker = "private fun navSymbol(route: String) = when (route) {"
+              if nav_marker not in target_source:
+                  raise SystemExit("Could not locate nav symbol insertion point.")
+              target_source = target_source.replace(nav_marker, media_page + "\n\n" + nav_marker, 1)
+
+          for required_media_marker in (
+              'ActivityResultContracts.CreateDocument("application/zip")',
+              '"media" -> PatientMediaExportPage(',
+              "private fun PatientMediaExportPage(",
+              "private fun MediaCountCard(",
+              "Export All Patient Media (.ZIP)",
+          ):
+              if required_media_marker not in target_source:
+                  raise SystemExit("Patient Media Export merge missing: " + required_media_marker)
+          print("PASS: Patient Media Export picker, ZIP packaging, navigation, and page merged")
           target.write_text(target_source)
           print("PASS: legacy language compatibility and messaging helpers verified")
           print("PASS: separate appointment views and patient next-appointment panel applied")
