@@ -42,6 +42,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -120,6 +124,58 @@ private fun ClinicApp() {
     val invoices by dao.invoices().collectAsState(initial = emptyList())
     val treatments by dao.treatments().collectAsState(initial = emptyList())
     val patientAttachments by dao.attachments().collectAsState(initial = emptyList())
+    val mediaToExport = patientAttachments.filter {
+        it.mimeType.startsWith("image/", ignoreCase = true) || it.mimeType.startsWith("video/", ignoreCase = true)
+    }
+    var mediaExportStatus by remember { mutableStateOf<String?>(null) }
+    var mediaExportBusy by remember { mutableStateOf(false) }
+    var lastMediaExportUri by remember { mutableStateOf<Uri?>(null) }
+    val mediaExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { destination: Uri? ->
+        if (destination != null) {
+            mediaExportBusy = true
+            mediaExportStatus = "Creating patient media archive…"
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        var copied = 0
+                        var skipped = 0
+                        val output = context.contentResolver.openOutputStream(destination, "w")
+                            ?: error("Cannot open the selected destination")
+                        ZipOutputStream(output).use { zip ->
+                            zip.putNextEntry(ZipEntry("README.txt"))
+                            zip.write("Dental Clinic Manager patient media export\nFolders are grouped by patient code.\n".toByteArray())
+                            zip.closeEntry()
+                            mediaToExport.forEach { attachment ->
+                                val imageFile = attachment.mimeType.startsWith("image/", true)
+                                val folder = if (imageFile) "Photos" else "Videos"
+                                val originalName = attachment.displayName.substringAfterLast('/').ifBlank { "media_\${attachment.id}" }
+                                val safeName = originalName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                val ext = if (safeName.contains('.')) "" else if (imageFile) ".jpg" else ".mp4"
+                                val input = runCatching { context.contentResolver.openInputStream(Uri.parse(attachment.uri)) }.getOrNull()
+                                if (input == null) skipped++ else input.use { source ->
+                                    zip.putNextEntry(ZipEntry("\${attachment.patientCode}/$folder/\${attachment.id}_$safeName$ext"))
+                                    source.copyTo(zip)
+                                    zip.closeEntry()
+                                    copied++
+                                }
+                            }
+                        }
+                        copied to skipped
+                    }
+                }
+                mediaExportBusy = false
+                result.onSuccess { counts ->
+                    lastMediaExportUri = destination
+                    mediaExportStatus = "Export complete: \${counts.first} files included" +
+                        if (counts.second > 0) ", \${counts.second} unavailable files skipped." else "."
+                }.onFailure { failure ->
+                    mediaExportStatus = "Export failed: \${failure.localizedMessage ?: "Unable to create archive"}"
+                }
+            }
+        }
+    }
 
     BackHandler {
         when {
@@ -192,7 +248,8 @@ private fun ClinicApp() {
                             "home" to "home",
                             "patients" to "patients",
                             "appointments" to "Agenda",
-                            "payments" to "payments"
+                            "payments" to "payments",
+                            "media" to "Patient media"
                         ).forEach { (route, label) ->
                             NavigationBarItem(
                                 selected = screen == route,
@@ -282,6 +339,26 @@ private fun ClinicApp() {
                             }
                         )
                         "payments" -> PaymentPage(strings, payments)
+                        "media" -> PatientMediaExportPage(
+                            attachments = mediaToExport,
+                            status = mediaExportStatus,
+                            busy = mediaExportBusy,
+                            onExport = {
+                                mediaExportStatus = null
+                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                mediaExportLauncher.launch("Dental-Clinic-Patient-Media-$stamp.zip")
+                            },
+                            onOpen = {
+                                lastMediaExportUri?.let { uri ->
+                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, "application/zip")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(intent, "Open patient media archive")) }
+                                        .onFailure { mediaExportStatus = "Archive saved. Open it from the folder where you saved it." }
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -410,11 +487,69 @@ private fun ClinicApp() {
     }
 }
 
+@Composable
+private fun PatientMediaExportPage(
+    attachments: List<PatientAttachment>,
+    status: String?,
+    busy: Boolean,
+    onExport: () -> Unit,
+    onOpen: () -> Unit
+) {
+    val grouped = attachments.groupBy { it.patientCode }.toSortedMap()
+    val photoCount = attachments.count { it.mimeType.startsWith("image/", true) }
+    val videoCount = attachments.size - photoCount
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Patient Media Export", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+        Text("Package all photos and videos attached to patient profiles into one ZIP, separated into folders by patient code.", color = Color.DarkGray)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            MediaCountCard("Patients", grouped.size.toString(), Modifier.weight(1f))
+            MediaCountCard("Photos", photoCount.toString(), Modifier.weight(1f))
+            MediaCountCard("Videos", videoCount.toString(), Modifier.weight(1f))
+        }
+        if (attachments.isEmpty()) Text("No patient photos or videos are currently attached to patient profiles.", color = Color.Gray)
+        else {
+            Text("Included patient folders", fontWeight = FontWeight.SemiBold, color = Navy)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(grouped.entries.toList()) { entry ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("📁", modifier = Modifier.padding(end = 10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.key, fontWeight = FontWeight.Bold, color = Navy)
+                                Text("\${entry.value.count { it.mimeType.startsWith("image/", true) }} photos · \${entry.value.count { it.mimeType.startsWith("video/", true) }} videos", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        status?.let { Text(it, color = if (it.startsWith("Export failed")) MaterialTheme.colorScheme.error else Teal) }
+        Button(onClick = onExport, enabled = attachments.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (busy) "Preparing archive…" else "Export All Patient Media (.ZIP)")
+        }
+        OutlinedButton(onClick = onOpen, enabled = status?.startsWith("Export complete") == true, modifier = Modifier.fillMaxWidth()) {
+            Text("Open Exported Media Archive")
+        }
+        Text("Original attachments remain untouched. Files the app cannot read are skipped and counted.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun MediaCountCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Text(label, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 private fun navSymbol(route: String) = when (route) {
     "home" -> "⌂"
     "patients" -> "♙"
     "appointments" -> "▦"
     "payments" -> "¤"
+    "media" -> "▣"
     "invoices" -> "▤"
     else -> "✚"
 }
