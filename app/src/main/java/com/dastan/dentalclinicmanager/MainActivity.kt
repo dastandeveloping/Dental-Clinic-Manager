@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
@@ -133,6 +134,36 @@ private fun ClinicApp() {
                             displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Gallery photo",
                             uri = uri.toString(),
                             mimeType = context.contentResolver.getType(uri) ?: "image/*"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    // Allows importing a real Gallery folder from shared storage (for example,
+    // DCIM or Pictures). The relative folder path is retained in displayName.
+    val patientFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { folderUri: Uri? ->
+        val patient = selectedPatient
+        if (folderUri != null && patient != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    folderUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) { }
+            scope.launch {
+                val files = withContext(Dispatchers.IO) {
+                    collectPatientFolderDocuments(context, folderUri)
+                }
+                files.forEach { file ->
+                    dao.addAttachment(
+                        PatientAttachment(
+                            patientCode = patient.code,
+                            displayName = file.displayName,
+                            uri = file.uri.toString(),
+                            mimeType = file.mimeType
                         )
                     )
                 }
@@ -327,6 +358,7 @@ private fun ClinicApp() {
                                         ActivityResultContracts.PickVisualMedia.ImageAndVideo
                                     )
                                 ) },
+                                onAddFolder = { patientFolderPicker.launch(null) },
                                 onOpenAttachment = { attachment ->
                                     val intent = Intent(Intent.ACTION_VIEW).apply {
                                         setDataAndType(Uri.parse(attachment.uri), attachment.mimeType)
@@ -571,6 +603,72 @@ private fun MediaCountCard(label: String, value: String, modifier: Modifier = Mo
     }
 }
 
+private data class PatientFolderFile(
+    val displayName: String,
+    val uri: Uri,
+    val mimeType: String
+)
+
+private fun collectPatientFolderDocuments(
+    context: android.content.Context,
+    treeUri: Uri,
+    maxFiles: Int = 3000
+): List<PatientFolderFile> {
+    val resolver = context.contentResolver
+    val output = mutableListOf<PatientFolderFile>()
+    val rootId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+        ?: return emptyList()
+
+    fun readDisplayName(documentUri: Uri, fallback: String): String = runCatching {
+        resolver.query(
+            documentUri,
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else fallback
+        } ?: fallback
+    }.getOrDefault(fallback)
+
+    val rootName = readDisplayName(
+        DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId),
+        rootId.substringAfterLast(':').ifBlank { "Selected folder" }
+    )
+
+    fun walk(parentId: String, relativePath: String, depth: Int) {
+        if (depth > 20 || output.size >= maxFiles) return
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+        runCatching {
+            resolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                ),
+                null, null, null
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext() && output.size < maxFiles) {
+                    val childId = cursor.getString(idColumn) ?: continue
+                    val name = cursor.getString(nameColumn) ?: "Document"
+                    val mime = cursor.getString(mimeColumn) ?: "application/octet-stream"
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        walk(childId, "$relativePath/$name", depth + 1)
+                    } else {
+                        val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        output.add(PatientFolderFile("$relativePath/$name", documentUri, mime))
+                    }
+                }
+            }
+        }
+    }
+
+    walk(rootId, rootName, 0)
+    return output
+}
+
 private fun navSymbol(route: String) = when (route) {
     "home" -> "⌂"
     "patients" -> "♙"
@@ -716,6 +814,7 @@ private fun PatientProfilePage(
     onOpenOdontogram: () -> Unit,
     onAddAttachment: () -> Unit,
     onAddFromGallery: () -> Unit,
+    onAddFolder: () -> Unit,
     onOpenAttachment: (PatientAttachment) -> Unit,
     onDeleteAttachment: (PatientAttachment) -> Unit
 ) {
@@ -815,6 +914,9 @@ private fun PatientProfilePage(
                 OutlinedButton(onClick = onAddFromGallery, modifier = Modifier.weight(1f)) {
                     Text("＋ Gallery albums")
                 }
+            }
+            OutlinedButton(onClick = onAddFolder, modifier = Modifier.fillMaxWidth()) {
+                Text("＋ Import existing Gallery folder")
             }
             if (attachments.isEmpty()) Text("No documents uploaded yet.")
             attachments.forEach { file ->
