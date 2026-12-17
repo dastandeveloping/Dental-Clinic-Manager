@@ -128,6 +128,11 @@ private fun ClinicApp() {
         if (patient != null && uris.isNotEmpty()) {
             scope.launch {
                 uris.forEach { uri ->
+                    try {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: SecurityException) { }
                     dao.addAttachment(
                         PatientAttachment(
                             patientCode = patient.code,
