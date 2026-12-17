@@ -420,6 +420,24 @@ jobs:
           if visit_old not in target_source:
               raise SystemExit("Could not locate patient profile visit section in ZIP source.")
           target_source = target_source.replace(visit_old, visit_new, 1)
+
+          # Merge the multi-select patient attachment picker into the ZIP source.
+          picker_start = "    val attachmentPicker = rememberLauncherForActivityResult("
+          picker_end = "    val patients by dao.patients().collectAsState(initial = emptyList())"
+          def extract_picker(source, label):
+              a = source.find(picker_start)
+              b = source.find(picker_end, a + len(picker_start))
+              if a < 0 or b < 0:
+                  raise SystemExit(f"Could not locate {label} attachment picker block.")
+              return a, b
+          branch_picker_start, branch_picker_end = extract_picker(branch_source, "branch")
+          target_picker_start, target_picker_end = extract_picker(target_source, "ZIP")
+          multi_picker = branch_source[branch_picker_start:branch_picker_end]
+          if "OpenMultipleDocuments()" not in multi_picker or "uris: List<Uri>" not in multi_picker:
+              raise SystemExit("Branch patient attachment picker is not configured for multi-selection.")
+          target_source = target_source[:target_picker_start] + multi_picker + target_source[target_picker_end:]
+          print("PASS: multi-select patient attachment picker merged")
+
           # Keep preferredLanguage intact; the current ClinicDatabase.kt migration
           # was copied from the same development branch before source validation.
           helper_start = "private fun toIraqiWhatsAppNumber("
