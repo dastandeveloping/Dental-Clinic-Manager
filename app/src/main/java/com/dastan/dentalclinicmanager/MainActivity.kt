@@ -150,12 +150,12 @@ private fun ClinicApp() {
                             mediaToExport.forEach { attachment ->
                                 val imageFile = attachment.mimeType.startsWith("image/", true)
                                 val folder = if (imageFile) "Photos" else "Videos"
-                                val originalName = attachment.displayName.substringAfterLast('/').ifBlank { "media_\${attachment.id}" }
+                                val originalName = attachment.displayName.substringAfterLast('/').ifBlank { "media_${attachment.id}" }
                                 val safeName = originalName.replace(Regex("[^A-Za-z0-9._-]"), "_")
                                 val ext = if (safeName.contains('.')) "" else if (imageFile) ".jpg" else ".mp4"
                                 val input = runCatching { context.contentResolver.openInputStream(Uri.parse(attachment.uri)) }.getOrNull()
                                 if (input == null) skipped++ else input.use { source ->
-                                    zip.putNextEntry(ZipEntry("\${attachment.patientCode}/$folder/\${attachment.id}_$safeName$ext"))
+                                    zip.putNextEntry(ZipEntry("${attachment.patientCode}/$folder/${attachment.id}_$safeName$ext"))
                                     source.copyTo(zip)
                                     zip.closeEntry()
                                     copied++
@@ -168,10 +168,10 @@ private fun ClinicApp() {
                 mediaExportBusy = false
                 result.onSuccess { counts ->
                     lastMediaExportUri = destination
-                    mediaExportStatus = "Export complete: \${counts.first} files included" +
-                        if (counts.second > 0) ", \${counts.second} unavailable files skipped." else "."
+                    mediaExportStatus = "Export complete: ${counts.first} files included" +
+                        if (counts.second > 0) ", ${counts.second} unavailable files skipped." else "."
                 }.onFailure { failure ->
-                    mediaExportStatus = "Export failed: \${failure.localizedMessage ?: "Unable to create archive"}"
+                    mediaExportStatus = "Export failed: ${failure.localizedMessage ?: "Unable to create archive"}"
                 }
             }
         }
@@ -516,7 +516,7 @@ private fun PatientMediaExportPage(
                             Text("📁", modifier = Modifier.padding(end = 10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(entry.key, fontWeight = FontWeight.Bold, color = Navy)
-                                Text("\${entry.value.count { it.mimeType.startsWith("image/", true) }} photos · \${entry.value.count { it.mimeType.startsWith("video/", true) }} videos", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                                Text("${entry.value.count { it.mimeType.startsWith("image/", true) }} photos · ${entry.value.count { it.mimeType.startsWith("video/", true) }} videos", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
