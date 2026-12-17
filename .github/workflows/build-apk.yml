@@ -656,6 +656,17 @@ jobs:
                   raise SystemExit("FAILED patient selector implementation check: " + required)
           print("PASS: all patient selector labels, options, and save bindings are present")
 
+          circle_import = "import androidx.compose.foundation.shape.CircleShape"
+          if circle_import not in target:
+              rounded_import = "import androidx.compose.foundation.shape.RoundedCornerShape"
+              if rounded_import in target:
+                  target = target.replace(rounded_import, rounded_import + "\\n" + circle_import, 1)
+              else:
+                  package_line = "package com.dastan.dentalclinicmanager"
+                  if package_line not in target:
+                      raise SystemExit("Cannot add CircleShape import: package declaration missing")
+                  target = target.replace(package_line, package_line + "\\n\\n" + circle_import, 1)
+          print("PASS: selector Compose shape imports are present")
           target_path.write_text(target, encoding="utf-8")
           PY
           grep -Fq 'GenderSelector(value = gender, onValueChange = { gender = it })' "$MAIN" || {
