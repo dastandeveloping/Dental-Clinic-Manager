@@ -906,11 +906,14 @@ jobs:
           da, db = composable_block(branch, "private fun Dashboard(", "@Composable" + chr(10) + "private fun StatCard")
           ta, tb = composable_block(target, "private fun Dashboard(", "@Composable" + chr(10) + "private fun StatCard")
           target = target[:ta] + branch[da:db] + target[tb:]
-          nav_symbol_anchor = '    "appointments" -> "▦"'
           if '    "more" -> "⋯"' not in target:
-              if nav_symbol_anchor not in target:
-                  raise SystemExit("More navigation icon insertion point is missing")
-              target = target.replace(nav_symbol_anchor, nav_symbol_anchor + chr(10) + '    "more" -> "⋯"', 1)
+              nav_symbol_start = target.find("private fun navSymbol(route: String) = when (route) {")
+              if nav_symbol_start < 0:
+                  raise SystemExit("More navigation icon function is missing")
+              nav_symbol_end = target.find(chr(10) + "}", nav_symbol_start)
+              if nav_symbol_end < 0:
+                  raise SystemExit("More navigation icon function end is missing")
+              target = target[:nav_symbol_end] + chr(10) + '    "more" -> "⋯"' + target[nav_symbol_end:]
           if '"more" to "More"' not in target or "private fun MorePage(" not in target or "Welcome back" not in target:
               raise SystemExit("New navigation/Home source verification failed")
           print("PASS: merged More page and redesigned Home dashboard")
