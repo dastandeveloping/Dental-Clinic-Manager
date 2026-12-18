@@ -863,6 +863,48 @@ jobs:
           if "import androidx.compose.foundation.shape.CircleShape" not in target.splitlines():
               raise SystemExit("CircleShape import was not inserted as a real import line")
           print("PASS: selector Compose shape imports are present")
+          # Merge the redesigned four-item navigation, More page, and Home dashboard.
+          nav_start = "                bottomBar = {"
+          scaffold_end = "            ) { padding ->"
+          bns = branch.find(nav_start)
+          bne = branch.find(scaffold_end, bns)
+          tns = target.find(nav_start)
+          tne = target.find(scaffold_end, tns)
+          if min(bns, bne, tns, tne) < 0:
+              raise SystemExit("Bottom navigation merge anchors are missing")
+          target = target[:tns] + branch[bns:bne] + target[tne:]
+          print("PASS: merged four-item Home/Patients/Appointments/More navigation")
+
+          more_marker = '                        "payments" -> PaymentPage(strings, payments)'
+          if '                        "more" -> MorePage(' not in target:
+              branch_more = '                        "more" -> MorePage('
+              bm = branch.find(branch_more)
+              be = branch.find(more_marker, bm)
+              if bm < 0 or be < 0 or more_marker not in target:
+                  raise SystemExit("More page route could not be merged")
+              target = target.replace(more_marker, branch[bm:be] + more_marker, 1)
+          if "private fun MorePage(" not in target:
+              mm = branch.find("@Composable\\nprivate fun MorePage(")
+              me = branch.find("private fun navSymbol(route: String)", mm)
+              if mm < 0 or me < 0:
+                  raise SystemExit("More page composable is missing")
+              target = target.replace("private fun navSymbol(route: String)", branch[mm:me] + "private fun navSymbol(route: String)", 1)
+
+          # Replace the dashboard composable with the agreed compact Home layout.
+          def composable_block(source, marker, end_marker):
+              a = source.find(marker)
+              b = source.find(end_marker, a + len(marker))
+              if a < 0 or b < 0:
+                  raise SystemExit("Dashboard merge anchors missing")
+              return a, b
+          da, db = composable_block(branch, "private fun Dashboard(", "@Composable\\nprivate fun StatCard")
+          ta, tb = composable_block(target, "private fun Dashboard(", "@Composable\\nprivate fun StatCard")
+          target = target[:ta] + branch[da:db] + target[tb:]
+          target = target.replace('    "appointments" -> "▦"\\n    "payments" -> "¤"', '    "appointments" -> "▦"\\n    "more" -> "⋯"\\n    "payments" -> "¤"', 1)
+          if '"more" to "More"' not in target or "private fun MorePage(" not in target or "Welcome back" not in target:
+              raise SystemExit("New navigation/Home source verification failed")
+          print("PASS: merged More page and redesigned Home dashboard")
+
           target_path.write_text(target, encoding="utf-8")
           PY
           grep -Fq 'GenderSelector(value = gender, onValueChange = { gender = it })' "$MAIN" || {
