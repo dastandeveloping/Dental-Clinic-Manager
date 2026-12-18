@@ -294,18 +294,24 @@ jobs:
           # Merge the actual navigation route too; replacing only the composable can leave
           # the older screen connected while the new AppointmentPage remains unused.
           def extract_appointment_route(source, label):
-              # Route formatting can differ between the agreed ZIP and branch.
-              call = source.find("AppointmentPage(")
-              if call < 0:
-                  raise SystemExit(f"Could not locate {label} AppointmentPage call.")
-              arrow = source.rfind("->", 0, call)
-              if arrow < 0:
-                  raise SystemExit(f"Could not locate {label} appointments route entry.")
-              route_start = source.rfind(chr(10), 0, arrow) + 1
-              route_end = source.find('"payments"', call)
-              if route_end < 0:
-                  raise SystemExit(f"Could not locate {label} Payments navigation entry.")
-              return route_start, route_end
+              # Match the actual navigation entry, not the earlier composable
+              # declaration. The branch may include an "agenda" route alias.
+              offset = 0
+              appointment_start = None
+              payments_start = None
+              for line in source.splitlines(keepends=True):
+                  stripped = line.strip()
+                  if appointment_start is None and stripped.startswith('"appointments"') and "->" in stripped and "AppointmentPage(" in stripped:
+                      appointment_start = offset
+                  elif appointment_start is not None and stripped.startswith('"payments"') and "->" in stripped:
+                      payments_start = offset
+                      break
+                  offset += len(line)
+              if appointment_start is None:
+                  raise SystemExit(f"Could not locate {label} appointments navigation case.")
+              if payments_start is None:
+                  raise SystemExit(f"Could not locate {label} Payments navigation case after appointments.")
+              return appointment_start, payments_start
           new_start, new_end = extract_appointment_route(branch_source, "branch")
           old_start, old_end = extract_appointment_route(target_source, "ZIP")
           new_route = branch_source[new_start:new_end]
@@ -512,11 +518,31 @@ jobs:
           if media_route_start < 0 or media_route_end < 0:
               raise SystemExit("Could not locate Patient Media Export navigation route.")
           media_route = branch_source[media_route_start:media_route_end + len("\n                        )")]
-          payment_route = '                        "payments" -> PaymentPage(strings, payments)'
           if '"media" -> PatientMediaExportPage(' not in target_source:
-              if payment_route not in target_source:
-                  raise SystemExit("Could not locate Payments route for media route insertion.")
-              target_source = target_source.replace(payment_route, payment_route + "\n" + media_route, 1)
+              route_lines = target_source.splitlines(keepends=True)
+              appointment_indices = [
+                  index for index, line in enumerate(route_lines)
+                  if line.strip().startswith('"appointments"') and "->" in line and "AppointmentPage(" in line
+              ]
+              if len(appointment_indices) != 1:
+                  raise SystemExit(f"Expected one appointments navigation case before media insertion; found {len(appointment_indices)}.")
+              appointment_index = appointment_indices[0]
+              payment_index = next(
+                  (
+                      index for index in range(appointment_index + 1, len(route_lines))
+                      if route_lines[index].strip().startswith('"payments"')
+                      and "->" in route_lines[index]
+                      and "PaymentPage(" in route_lines[index]
+                  ),
+                  None,
+              )
+              if payment_index is None:
+                  raise SystemExit("Could not locate PaymentPage navigation case after appointments.")
+              payment_line = route_lines[payment_index].strip()
+              if "->" not in payment_line or "PaymentPage(" not in payment_line:
+                  raise SystemExit("Located payments route does not invoke PaymentPage.")
+              insertion_at = sum(len(line) for line in route_lines[:payment_index + 1])
+              target_source = target_source[:insertion_at] + media_route + "\n" + target_source[insertion_at:]
 
           if '    "media" -> "▣"' not in target_source:
               target_source = target_source.replace(
