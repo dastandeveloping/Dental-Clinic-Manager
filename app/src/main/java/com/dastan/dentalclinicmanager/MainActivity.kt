@@ -444,10 +444,7 @@ private fun ClinicApp() {
                         )
                         "more" -> MorePage(
                             onPayments = { screen = "payments" },
-                            onMediaExport = { screen = "media" },
-                            onReports = { screen = "reports" },
-                            onBackup = { screen = "backup" },
-                            onSettings = { screen = "settings" }
+                            onMediaExport = { screen = "media" }
                         )
                         "payments" -> PaymentPage(strings, payments)
                         "media" -> PatientMediaExportPage(
@@ -765,19 +762,13 @@ private fun collectPatientFolderDocuments(
 @Composable
 private fun MorePage(
     onPayments: () -> Unit,
-    onMediaExport: () -> Unit,
-    onReports: () -> Unit,
-    onBackup: () -> Unit,
-    onSettings: () -> Unit
+    onMediaExport: () -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("More", style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
         Text("Clinic tools and management", color = Color.Gray)
         ActionCard("Payments", onPayments)
         ActionCard("Patient Media Export", onMediaExport)
-        ActionCard("Reports", onReports)
-        ActionCard("Backup & Restore", onBackup)
-        ActionCard("Settings", onSettings)
     }
 }
 
