@@ -1003,6 +1003,16 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dental-clinic-upload.jks"
           test -s "$RUNNER_TEMP/dental-clinic-upload.jks"
 
+      - name: Inspect merged Kotlin navigation before build
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAIN="app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          echo "--- Generated MainActivity.kt lines 680-720 ---"
+          nl -ba "$MAIN" | sed -n '680,720p'
+          echo "--- All else entries and following when entries ---"
+          grep -nE '^[[:space:]]*else[[:space:]]*->|^[[:space:]]*"(appointments|payments|media|more)"[[:space:]]*->' "$MAIN" | tail -40
+
       - name: Build signed release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dental-clinic-upload.jks
