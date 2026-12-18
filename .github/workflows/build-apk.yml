@@ -914,8 +914,18 @@ jobs:
               if nav_symbol_end < 0:
                   raise SystemExit("More navigation icon function end is missing")
               target = target[:nav_symbol_end] + chr(10) + '    "more" -> "⋯"' + target[nav_symbol_end:]
-          if '"more" to "More"' not in target or "private fun MorePage(" not in target or "Welcome back" not in target:
-              raise SystemExit("New navigation/Home source verification failed")
+          home_checks = {
+              "More bottom-navigation destination": '"more" to "More"',
+              "More page composable": "private fun MorePage(",
+              "redesigned Home greeting": "Welcome back",
+          }
+          missing_home_checks = [label for label, marker in home_checks.items() if marker not in target]
+          if missing_home_checks:
+              print("FAILED Home/navigation checks: " + repr(missing_home_checks))
+              for label, marker in home_checks.items():
+                  position = target.find(marker)
+                  print(f"DIAGNOSTIC {label}: found={position >= 0}, position={position}")
+              raise SystemExit("New navigation/Home source verification failed: " + repr(missing_home_checks))
           print("PASS: merged More page and redesigned Home dashboard")
 
           target_path.write_text(target, encoding="utf-8")
