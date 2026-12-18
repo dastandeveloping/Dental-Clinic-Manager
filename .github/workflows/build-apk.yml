@@ -939,7 +939,16 @@ jobs:
               nav_symbol_end = target.find(chr(10) + "}", nav_symbol_start)
               if nav_symbol_end < 0:
                   raise SystemExit("More navigation icon function end is missing")
-              target = target[:nav_symbol_end] + chr(10) + '    "more" -> "⋯"' + target[nav_symbol_end:]
+              nav_symbol_block = target[nav_symbol_start:nav_symbol_end]
+              else_marker = chr(10) + "    else ->"
+              if nav_symbol_block.count(else_marker) != 1:
+                  raise SystemExit("Expected exactly one fallback entry in navSymbol when expression")
+              target = target[:nav_symbol_start] + nav_symbol_block.replace(
+                  else_marker, chr(10) + '    "more" -> "⋯"' + else_marker, 1
+              ) + target[nav_symbol_end:]
+              final_nav_block = target[nav_symbol_start:target.find(chr(10) + "}", nav_symbol_start)]
+              if final_nav_block.find('    "more" -> "⋯"') > final_nav_block.find("    else ->"):
+                  raise SystemExit("More navigation icon must precede the fallback entry")
           home_checks = {
               "More bottom-navigation destination": '"more" to "More"',
               "More page composable": "private fun MorePage(",
