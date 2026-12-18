@@ -875,16 +875,22 @@ jobs:
           target = target[:tns] + branch[bns:bne] + target[tne:]
           print("PASS: merged four-item Home/Patients/Appointments/More navigation")
 
-          more_marker = '                        "payments" -> PaymentPage(strings, payments)'
+          # Insert More immediately before the existing payments route. The agreed
+          # Step 5 source may format that route differently from the development file.
           if '                        "more" -> MorePage(' not in target:
               branch_more = '                        "more" -> MorePage('
               bm = branch.find(branch_more)
-              be = branch.find(more_marker, bm)
-              if bm < 0 or be < 0 or more_marker not in target:
-                  raise SystemExit("More page route could not be merged")
-              target = target.replace(more_marker, branch[bm:be] + more_marker, 1)
+              branch_payments = branch.find('"payments"', bm)
+              target_appointments = target.find("AppointmentPage(")
+              target_payments = target.find('"payments"', target_appointments)
+              if bm < 0 or branch_payments < 0 or target_appointments < 0 or target_payments < 0:
+                  raise SystemExit("Could not safely locate More/payments navigation entries")
+              branch_route_start = branch.rfind(chr(10), 0, bm) + 1
+              branch_route_end = branch.rfind(chr(10), 0, branch_payments) + 1
+              target_route_start = target.rfind(chr(10), 0, target_payments) + 1
+              target = target[:target_route_start] + branch[branch_route_start:branch_route_end] + target[target_route_start:]
           if "private fun MorePage(" not in target:
-              mm = branch.find("@Composable\\nprivate fun MorePage(")
+              mm = branch.find("@Composable" + chr(10) + "private fun MorePage(")
               me = branch.find("private fun navSymbol(route: String)", mm)
               if mm < 0 or me < 0:
                   raise SystemExit("More page composable is missing")
@@ -897,10 +903,14 @@ jobs:
               if a < 0 or b < 0:
                   raise SystemExit("Dashboard merge anchors missing")
               return a, b
-          da, db = composable_block(branch, "private fun Dashboard(", "@Composable\\nprivate fun StatCard")
-          ta, tb = composable_block(target, "private fun Dashboard(", "@Composable\\nprivate fun StatCard")
+          da, db = composable_block(branch, "private fun Dashboard(", "@Composable" + chr(10) + "private fun StatCard")
+          ta, tb = composable_block(target, "private fun Dashboard(", "@Composable" + chr(10) + "private fun StatCard")
           target = target[:ta] + branch[da:db] + target[tb:]
-          target = target.replace('    "appointments" -> "▦"\\n    "payments" -> "¤"', '    "appointments" -> "▦"\\n    "more" -> "⋯"\\n    "payments" -> "¤"', 1)
+          nav_symbol_anchor = '    "appointments" -> "▦"'
+          if '    "more" -> "⋯"' not in target:
+              if nav_symbol_anchor not in target:
+                  raise SystemExit("More navigation icon insertion point is missing")
+              target = target.replace(nav_symbol_anchor, nav_symbol_anchor + chr(10) + '    "more" -> "⋯"', 1)
           if '"more" to "More"' not in target or "private fun MorePage(" not in target or "Welcome back" not in target:
               raise SystemExit("New navigation/Home source verification failed")
           print("PASS: merged More page and redesigned Home dashboard")
