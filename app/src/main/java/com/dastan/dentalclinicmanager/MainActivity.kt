@@ -343,17 +343,16 @@ private fun ClinicApp() {
                 bottomBar = {
                     NavigationBar(containerColor = Color.White) {
                         listOf(
-                            "home" to "home",
-                            "patients" to "patients",
-                            "appointments" to "Agenda",
-                            "payments" to "payments",
-                            "media" to "Patient media"
+                            "home" to "Home",
+                            "patients" to "Patients",
+                            "appointments" to "Appointments",
+                            "more" to "More"
                         ).forEach { (route, label) ->
                             NavigationBarItem(
-                                selected = screen == route,
+                                selected = screen == route || (route == "more" && screen in setOf("payments", "media", "reports", "backup", "settings")),
                                 onClick = { screen = route },
                                 icon = { Text(navSymbol(route)) },
-                                label = { Text(if (label == "Agenda") label else strings(label), maxLines = 1) }
+                                label = { Text(label, maxLines = 1) }
                             )
                         }
                     }
@@ -442,6 +441,13 @@ private fun ClinicApp() {
                                     screen = "patientDetail"
                                 }
                             }
+                        )
+                        "more" -> MorePage(
+                            onPayments = { screen = "payments" },
+                            onMediaExport = { screen = "media" },
+                            onReports = { screen = "reports" },
+                            onBackup = { screen = "backup" },
+                            onSettings = { screen = "settings" }
                         )
                         "payments" -> PaymentPage(strings, payments)
                         "media" -> PatientMediaExportPage(
@@ -756,10 +762,30 @@ private fun collectPatientFolderDocuments(
     return output
 }
 
+@Composable
+private fun MorePage(
+    onPayments: () -> Unit,
+    onMediaExport: () -> Unit,
+    onReports: () -> Unit,
+    onBackup: () -> Unit,
+    onSettings: () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("More", style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
+        Text("Clinic tools and management", color = Color.Gray)
+        ActionCard("Payments", onPayments)
+        ActionCard("Patient Media Export", onMediaExport)
+        ActionCard("Reports", onReports)
+        ActionCard("Backup & Restore", onBackup)
+        ActionCard("Settings", onSettings)
+    }
+}
+
 private fun navSymbol(route: String) = when (route) {
     "home" -> "⌂"
     "patients" -> "♙"
     "appointments" -> "▦"
+    "more" -> "⋯"
     "payments" -> "¤"
     "media" -> "▣"
     "invoices" -> "▤"
@@ -777,29 +803,32 @@ private fun Dashboard(
     onAddPatient: () -> Unit,
     onAddAppointment: () -> Unit
 ) {
-    Text(strings("home"), style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(14.dp))
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Navy),
-        shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(20.dp)) {
-            Text(strings("app"), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard(strings("totalPatients"), patientsCount.toString(), Modifier.weight(1f))
-                StatCard(strings("today"), appointmentsCount.toString(), Modifier.weight(1f))
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Welcome back", color = Color.Gray, style = MaterialTheme.typography.bodyMedium)
+                Text(strings("home"), style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
+                Text(strings("app"), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             }
+            Text("🦷", style = MaterialTheme.typography.headlineLarge)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            StatCard("Patients", patientsCount.toString(), Modifier.weight(1f))
+            StatCard("Appointments", appointmentsCount.toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            StatCard("Today's visits", appointmentsCount.toString(), Modifier.weight(1f))
+            StatCard("Clinic", "Active", Modifier.weight(1f))
+        }
+        Text("Quick actions", fontWeight = FontWeight.SemiBold, color = Navy, style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onAddPatient, modifier = Modifier.weight(1f)) { Text("＋ Patient") }
+            OutlinedButton(onClick = onAddAppointment, modifier = Modifier.weight(1f)) { Text("＋ Appointment") }
+        }
+        Text("Clinic overview", fontWeight = FontWeight.SemiBold, color = Navy, style = MaterialTheme.typography.titleMedium)
+        ActionCard("View patients", onPatients)
+        ActionCard("View appointments", onAppointments)
     }
-    Spacer(Modifier.height(18.dp))
-    Text(strings("home"), fontWeight = FontWeight.SemiBold, color = Navy)
-    Spacer(Modifier.height(8.dp))
-    ActionCard("＋  ${strings("addPatient")}", onAddPatient)
-    ActionCard("＋  ${strings("addAppointment")}", onAddAppointment)
-    ActionCard(strings("patients"), onPatients)
-    ActionCard(strings("appointments"), onAppointments)
 }
 
 @Composable
