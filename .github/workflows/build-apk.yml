@@ -963,6 +963,174 @@ jobs:
               raise SystemExit("New navigation/Home source verification failed: " + repr(missing_home_checks))
           print("PASS: merged More page and redesigned Home dashboard")
 
+          # Integrate the invoice module as a complete dependency set. The Step 5
+          # project remains the foundation; these blocks bring forward only the
+          # new invoice state, DAO flows, launcher, routes, UI and helpers.
+          for import_line in (
+              "import android.graphics.Paint",
+              "import android.graphics.Typeface",
+              "import android.graphics.pdf.PdfDocument",
+          ):
+              if import_line not in target:
+                  uri_import = "import android.net.Uri"
+                  if uri_import not in target:
+                      raise SystemExit("Cannot merge invoice PDF import: android.net.Uri anchor is missing")
+                  target = target.replace(uri_import, uri_import + "\n" + import_line, 1)
+
+          invoice_state_anchor = "    var paymentInvoice by remember { mutableStateOf<Invoice?>(null) }"
+          if invoice_state_anchor not in target:
+              raise SystemExit("Cannot merge invoice states: paymentInvoice state anchor is missing")
+          for state_line in (
+              "    var showInvoiceServiceDialog by remember { mutableStateOf(false) }",
+              "    var editingInvoiceService by remember { mutableStateOf<InvoiceService?>(null) }",
+              "    var invoicePdfTarget by remember { mutableStateOf<Invoice?>(null) }",
+              "    var invoicePdfStatus by remember { mutableStateOf<String?>(null) }",
+          ):
+              if state_line not in target:
+                  target = target.replace(invoice_state_anchor, invoice_state_anchor + "\n" + state_line, 1)
+                  invoice_state_anchor = state_line
+
+          invoice_flow_anchor = "    val invoices by dao.invoices().collectAsState(initial = emptyList())"
+          if invoice_flow_anchor not in target:
+              raise SystemExit("Cannot merge invoice flows: invoices Flow anchor is missing")
+          for flow_line in (
+              "    val invoiceServices by dao.invoiceServices().collectAsState(initial = emptyList())",
+              "    val invoiceLineItems by dao.allInvoiceLineItems().collectAsState(initial = emptyList())",
+              "    val invoiceDiscounts by dao.allInvoiceCurrencyDiscounts().collectAsState(initial = emptyList())",
+          ):
+              if flow_line not in target:
+                  target = target.replace(invoice_flow_anchor, invoice_flow_anchor + "\n" + flow_line, 1)
+                  invoice_flow_anchor = flow_line
+
+          # Add the PDF Save Document launcher beside the existing media exporter.
+          if "    val invoicePdfLauncher = rememberLauncherForActivityResult(" not in target:
+              pdf_launcher_start = "    val invoicePdfLauncher = rememberLauncherForActivityResult("
+              pdf_launcher_end = "    val mediaExportLauncher = rememberLauncherForActivityResult("
+              ps = branch.find(pdf_launcher_start)
+              pe = branch.find(pdf_launcher_end, ps + len(pdf_launcher_start))
+              if ps < 0 or pe < 0:
+                  raise SystemExit("Invoice PDF launcher is missing from development source.")
+              if pdf_launcher_end not in target:
+                  raise SystemExit("Cannot place invoice PDF launcher: media export launcher anchor missing.")
+              target = target.replace(pdf_launcher_end, branch[ps:pe] + pdf_launcher_end, 1)
+
+          # Include the additional invoice dialog in BackHandler dismissal.
+          back_anchor = "            showInvoiceDialog -> showInvoiceDialog = false"
+          back_line = "            showInvoiceServiceDialog -> showInvoiceServiceDialog = false"
+          if back_line not in target:
+              if back_anchor not in target:
+                  raise SystemExit("Cannot merge invoice dialog BackHandler.")
+              target = target.replace(back_anchor, back_anchor + "\n" + back_line, 1)
+
+          def replace_composable_from_branch(name, label):
+              nonlocal_dummy = None
+              b0, b1 = function_block(branch, name, "development source")
+              replacement = branch[b0:b1].rstrip() + "\n"
+              try:
+                  t0, t1 = function_block(target, name, "Step 5 source")
+                  return target[:t0] + replacement + target[t1:]
+              except SystemExit as error:
+                  if "missing " not in str(error):
+                      raise
+                  insertion_anchor = "private fun navSymbol(route: String)"
+                  position = target.find(insertion_anchor)
+                  if position < 0:
+                      raise SystemExit("Cannot insert invoice composable " + name + ": navSymbol anchor missing")
+                  return target[:position] + replacement + "\n" + target[position:]
+
+          # Replace old invoice dialog functions and the More page with the current
+          # development versions; insert the new price list and calculator screens.
+          for composable_name in (
+              "InvoiceDialog",
+              "InvoicePaymentDialog",
+              "MorePage",
+              "InvoiceServicePage",
+              "InvoiceServiceDialog",
+              "ClinicCalculatorPage",
+          ):
+              target = replace_composable_from_branch(composable_name, "invoice merge")
+
+          # Merge the invoice calculation helpers and data model before InvoiceDialog.
+          helper_start = "private data class InvoiceDraftLine("
+          helper_end = "@Composable\nprivate fun InvoiceDialog("
+          hs = branch.find(helper_start)
+          he = branch.find(helper_end, hs + len(helper_start))
+          if hs < 0 or he < 0:
+              raise SystemExit("Invoice draft model and currency helpers are missing.")
+          if "private fun invoiceTotalsByCurrency(" not in target:
+              target_dialog = target.find(helper_end)
+              if target_dialog < 0:
+                  raise SystemExit("Cannot place invoice helpers: InvoiceDialog anchor missing.")
+              target = target[:target_dialog] + branch[hs:he] + target[target_dialog:]
+
+          # Merge the PDF renderer as a non-composable top-level helper.
+          if "private fun saveInvoicePdf(" not in target:
+              b0, b1 = function_block(branch, "saveInvoicePdf", "development source")
+              target_more = target.find("@Composable\nprivate fun MorePage(")
+              if target_more < 0:
+                  raise SystemExit("Cannot place invoice PDF renderer: MorePage anchor missing.")
+              target = target[:target_more] + branch[b0:b1].rstrip() + "\n\n" + target[target_more:]
+
+          # Replace the patient detail route so all newly required profile arguments
+          # and invoice lock/PDF callbacks are actually connected.
+          def route_block(source, route_name, label):
+              lines = source.splitlines(keepends=True)
+              offsets = []
+              pos = 0
+              for line in lines:
+                  offsets.append(pos)
+                  pos += len(line)
+              route_index = None
+              indent = None
+              for i, line in enumerate(lines):
+                  stripped = line.strip()
+                  if stripped.startswith('"' + route_name + '"') and "->" in stripped:
+                      route_index = i
+                      indent = len(line) - len(line.lstrip())
+                      break
+              if route_index is None:
+                  raise SystemExit(f"Cannot find {label} route: {route_name}")
+              end_index = len(lines)
+              for i in range(route_index + 1, len(lines)):
+                  line = lines[i]
+                  stripped = line.strip()
+                  if len(line) - len(line.lstrip()) == indent and stripped.startswith('"') and "->" in stripped:
+                      end_index = i
+                      break
+              return offsets[route_index], offsets[end_index] if end_index < len(offsets) else pos
+          bp0, bp1 = route_block(branch, "patientDetail", "development")
+          tp0, tp1 = route_block(target, "patientDetail", "Step 5")
+          target = target[:tp0] + branch[bp0:bp1] + target[tp1:]
+
+          # Replace the invoice-related modal call sites together; this keeps the
+          # dialog signatures, atomic DAO writes, service editor and payment flow aligned.
+          modal_start = "    if (showInvoiceDialog) {"
+          modal_end = "    if (showTreatmentDialog) {"
+          ms = branch.find(modal_start)
+          me = branch.find(modal_end, ms + len(modal_start))
+          ts = target.find(modal_start)
+          te = target.find(modal_end, ts + len(modal_start))
+          if min(ms, me, ts, te) < 0:
+              raise SystemExit("Cannot merge invoice modal call sites.")
+          target = target[:ts] + branch[ms:me] + target[te:]
+
+          # Validate every invoice component before writing the merged source.
+          for required in (
+              "val invoiceServices by dao.invoiceServices().collectAsState(initial = emptyList())",
+              "val invoiceLineItems by dao.allInvoiceLineItems().collectAsState(initial = emptyList())",
+              "val invoiceDiscounts by dao.allInvoiceCurrencyDiscounts().collectAsState(initial = emptyList())",
+              "private fun invoiceTotalsByCurrency(",
+              "private fun saveInvoicePdf(",
+              "private fun InvoiceServicePage(",
+              "private fun ClinicCalculatorPage(",
+              "dao.createInvoiceWithLineItems(",
+              "onToggleInvoiceLock =",
+              "onExportInvoicePdf =",
+          ):
+              if required not in target:
+                  raise SystemExit("Invoice integration validation failed; missing: " + required)
+          print("PASS: invoice database flows, profile route, multi-currency dialogs, services, calculator and PDF renderer integrated")
+
           target_path.write_text(target, encoding="utf-8")
           PY
           grep -Fq 'GenderSelector(value = gender, onValueChange = { gender = it })' "$MAIN" || {
