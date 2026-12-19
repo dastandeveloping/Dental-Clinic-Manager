@@ -1384,6 +1384,7 @@ private fun PatientPage(
     val categories = listOf("General Dentistry", "Orthodontics", "Implants", "Endodontics", "Restorative", "Crowns & Bridges", "Periodontal", "Pediatric", "Cosmetic")
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
+    var sortMode by remember { mutableStateOf("code") }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageHeader(strings("patients"), strings("addPatient"), onAdd)
         OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("📂  Import Patient Data (JSON)") }
@@ -1392,6 +1393,11 @@ private fun PatientPage(
             singleLine = true, label = { Text("Search name, patient code, or phone number") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") }
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Sort by:", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            FilterChip(selected = sortMode == "name", onClick = { sortMode = "name" }, label = { Text("Name A–Z") })
+            FilterChip(selected = sortMode == "code", onClick = { sortMode = "code" }, label = { Text("Patient code") })
+        }
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(listOf("All") + categories) { category ->
                 FilterChip(selected = selectedCategory == category, onClick = { selectedCategory = category }, label = { Text(category) })
@@ -1402,6 +1408,9 @@ private fun PatientPage(
             val matchesQuery = query.isBlank() || patient.name.contains(query, true) || patient.code.contains(query, true) || patient.phone.contains(query.filter { it.isDigit() || it == '+' }, true) || patient.phone2.contains(query.filter { it.isDigit() || it == '+' }, true)
             val matchesCategory = selectedCategory == "All" || patientCategories.any { it.equals(selectedCategory, true) || (selectedCategory == "Implants" && it.equals("Dental Implant", true)) }
             matchesQuery && matchesCategory
+        }.let { matches ->
+            if (sortMode == "name") matches.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.trim() }.thenBy { it.code.uppercase(Locale.US) })
+            else matches.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.code.trim() }.thenBy { it.name.trim() })
         }
         if (filtered.isEmpty()) EmptyMessage(if (patients.isEmpty()) strings("emptyPatients") else "No matching patients")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
