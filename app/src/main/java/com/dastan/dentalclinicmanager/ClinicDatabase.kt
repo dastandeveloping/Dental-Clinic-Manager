@@ -71,7 +71,41 @@ data class Invoice(
     @ColumnInfo(defaultValue = "'IQD'") val currency: String = "IQD",
     val date: String,
     @ColumnInfo(defaultValue = "''") val note: String = "",
-    @ColumnInfo(defaultValue = "1") val finalized: Boolean = true
+    @ColumnInfo(defaultValue = "1") val finalized: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val locked: Boolean = false
+)
+
+
+@Entity(tableName = "invoice_services")
+data class InvoiceService(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val name: String,
+    val standardPrice: String,
+    val currency: String = "IQD",
+    @ColumnInfo(defaultValue = "1") val active: Boolean = true
+)
+
+@Entity(tableName = "invoice_line_items", indices = [Index(value = ["invoiceId"])])
+data class InvoiceLineItem(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val invoiceId: Int,
+    val serviceName: String,
+    val serviceDate: String,
+    val toothReference: String = "",
+    val status: String = "Planned",
+    val price: String,
+    val currency: String = "IQD",
+    val discountType: String = "NONE",
+    val discountValue: String = "0"
+)
+
+@Entity(tableName = "invoice_currency_discounts", indices = [Index(value = ["invoiceId"])])
+data class InvoiceCurrencyDiscount(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val invoiceId: Int,
+    val currency: String,
+    val discountType: String = "NONE",
+    val discountValue: String = "0"
 )
 
 @Entity(tableName = "treatments")
@@ -148,6 +182,48 @@ interface ClinicDao {
     suspend fun addTreatment(item: Treatment)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addInvoiceService(item: InvoiceService)
+
+    @androidx.room.Update
+    suspend fun updateInvoiceService(item: InvoiceService)
+
+    @Query("SELECT * FROM invoice_services WHERE active = 1 ORDER BY name COLLATE NOCASE")
+    fun invoiceServices(): Flow<List<InvoiceService>>
+
+    @Query("SELECT * FROM invoice_services ORDER BY name COLLATE NOCASE")
+    fun allInvoiceServices(): Flow<List<InvoiceService>>
+
+    @Query("UPDATE invoice_services SET active = 0 WHERE id = :serviceId")
+    suspend fun archiveInvoiceService(serviceId: Int)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addInvoiceLineItem(item: InvoiceLineItem)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addInvoiceLineItems(items: List<InvoiceLineItem>)
+
+    @Query("SELECT * FROM invoice_line_items WHERE invoiceId = :invoiceId ORDER BY id")
+    fun invoiceLineItems(invoiceId: Int): Flow<List<InvoiceLineItem>>
+
+    @Query("SELECT * FROM invoice_line_items WHERE invoiceId = :invoiceId ORDER BY id")
+    suspend fun getInvoiceLineItems(invoiceId: Int): List<InvoiceLineItem>
+
+    @Query("DELETE FROM invoice_line_items WHERE id = :itemId")
+    suspend fun deleteInvoiceLineItem(itemId: Int)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addInvoiceCurrencyDiscount(item: InvoiceCurrencyDiscount)
+
+    @Query("SELECT * FROM invoice_currency_discounts WHERE invoiceId = :invoiceId")
+    fun invoiceCurrencyDiscounts(invoiceId: Int): Flow<List<InvoiceCurrencyDiscount>>
+
+    @Query("UPDATE invoices SET locked = :locked WHERE id = :invoiceId")
+    suspend fun setInvoiceLocked(invoiceId: Int, locked: Boolean)
+
+    @Query("SELECT COUNT(*) FROM payments WHERE invoiceId = :invoiceId")
+    suspend fun invoicePaymentCount(invoiceId: Int): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addAttachment(item: PatientAttachment)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -206,8 +282,8 @@ interface ClinicDao {
 }
 
 @Database(
-    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
-    version = 9,
+    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
+    version = 10,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -261,6 +337,19 @@ abstract class ClinicDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE patients ADD COLUMN preferredLanguage TEXT NOT NULL DEFAULT 'En'")
             }
         }
+
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE invoices ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS invoice_services (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, standardPrice TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'IQD', active INTEGER NOT NULL DEFAULT 1)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS invoice_line_items (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, invoiceId INTEGER NOT NULL, serviceName TEXT NOT NULL, serviceDate TEXT NOT NULL, toothReference TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Planned', price TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'IQD', discountType TEXT NOT NULL DEFAULT 'NONE', discountValue TEXT NOT NULL DEFAULT '0')")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_invoice_line_items_invoiceId ON invoice_line_items(invoiceId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS invoice_currency_discounts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, invoiceId INTEGER NOT NULL, currency TEXT NOT NULL, discountType TEXT NOT NULL DEFAULT 'NONE', discountValue TEXT NOT NULL DEFAULT '0')")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_invoice_currency_discounts_invoiceId ON invoice_currency_discounts(invoiceId)")
+                // Preserve every legacy invoice by representing its old single service as a line item.
+                db.execSQL("INSERT INTO invoice_line_items (invoiceId, serviceName, serviceDate, toothReference, status, price, currency, discountType, discountValue) SELECT id, serviceDescription, date, '', 'Completed', totalAmount, currency, 'NONE', '0' FROM invoices")
+            }
+        }
         @Volatile private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
@@ -269,7 +358,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinic_manager.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
             }
     }
 }
