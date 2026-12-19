@@ -838,14 +838,14 @@ private fun PatientMediaExportPage(
         }
         if (attachments.isEmpty()) Text("No patient photos or videos are currently attached to patient profiles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else {
-            Text("Included patient folders", fontWeight = FontWeight.SemiBold, color = Navy)
+            Text("Included patient folders", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(grouped.entries.toList()) { entry ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("📁", modifier = Modifier.padding(end = 10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(entry.key, fontWeight = FontWeight.Bold, color = Navy)
+                                Text(entry.key, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Text("${entry.value.count { it.mimeType.startsWith("image/", true) }} photos · ${entry.value.count { it.mimeType.startsWith("video/", true) }} videos", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -853,7 +853,7 @@ private fun PatientMediaExportPage(
                 }
             }
         }
-        status?.let { Text(it, color = if (it.startsWith("Export failed")) MaterialTheme.colorScheme.error else Teal) }
+        status?.let { Text(it, color = if (it.startsWith("Export failed")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary) }
         Button(onClick = onExport, enabled = attachments.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (busy) "Preparing archive…" else "Export All Patient Media (.ZIP)")
         }
@@ -866,9 +866,9 @@ private fun PatientMediaExportPage(
 
 @Composable
 private fun MediaCountCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Text(value, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             Text(label, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -1029,7 +1029,7 @@ private fun MorePage(
     onCurrencyConverter: () -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("More", style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
+        Text("More", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text("Clinic tools and management", color = Color.Gray)
         ActionCard("Payments · read only", onPayments)
         ActionCard("Service price list", onServicePrices)
@@ -1047,15 +1047,15 @@ private fun InvoiceServicePage(
     onArchive: (InvoiceService) -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text("Service price list", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+        Text("Service price list", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text("Prices are selectable while creating an invoice. Existing invoice prices remain unchanged.")
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("＋ Add service") }
         if (services.isEmpty()) EmptyMessage("No active services yet. Add your first service.")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(services, key = { it.id }) { service ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Text(service.name, color = Navy, fontWeight = FontWeight.Bold)
+                        Text(service.name, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         Text("${service.standardPrice} ${service.currency}")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { onEdit(service) }) { Text("Edit") }
@@ -1303,7 +1303,7 @@ private fun CurrencyConverterPage() {
     var converterTab by remember { mutableIntStateOf(0) }
     var iqdAmount by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Currency converter", color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+        Text("Currency converter", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
         TabRow(selectedTabIndex = converterTab) {
             listOf("USD → IQD", "IQD → USD", "100 USD rate").forEachIndexed { index, label ->
                 Tab(selected = converterTab == index, onClick = { converterTab = index }, text = { Text(label, maxLines = 1) })
@@ -1322,11 +1322,11 @@ private fun CurrencyConverterPage() {
                 Field("Amount in IQD", iqdAmount) { iqdAmount = it }
                 val baseRate = rate.toDoubleOrNull() ?: 0.0
                 val converted = if (baseRate > 0.0) (iqdAmount.toDoubleOrNull() ?: 0.0) * 100.0 / baseRate else 0.0
-                Text("USD result: " + "%.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text("USD result: " + "%.2f".format(Locale.US, converted), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
             else -> {
                 Field("100 USD equals how many IQD?", rate) { rate = it }
-                Text("Current rate: 100 USD = " + "%,.0f IQD".format(Locale.US, rate.toDoubleOrNull() ?: 0.0), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text("Current rate: 100 USD = " + "%,.0f IQD".format(Locale.US, rate.toDoubleOrNull() ?: 0.0), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
         }
     }
@@ -1358,7 +1358,7 @@ private fun Dashboard(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Welcome back", color = Color.Gray, style = MaterialTheme.typography.bodyMedium)
-                Text(strings("home"), style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
+                Text(strings("home"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text(strings("app"), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             }
             Text("🦷", style = MaterialTheme.typography.headlineLarge)
@@ -1371,12 +1371,12 @@ private fun Dashboard(
             StatCard("Today's visits", appointmentsCount.toString(), Modifier.weight(1f))
             StatCard("Clinic", "Active", Modifier.weight(1f))
         }
-        Text("Quick actions", fontWeight = FontWeight.SemiBold, color = Navy, style = MaterialTheme.typography.titleMedium)
+        Text("Quick actions", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(onClick = onAddPatient, modifier = Modifier.weight(1f)) { Text("＋ Patient") }
             OutlinedButton(onClick = onAddAppointment, modifier = Modifier.weight(1f)) { Text("＋ Appointment") }
         }
-        Text("Clinic overview", fontWeight = FontWeight.SemiBold, color = Navy, style = MaterialTheme.typography.titleMedium)
+        Text("Clinic overview", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
         ActionCard("View patients", onPatients)
         ActionCard("View appointments", onAppointments)
     }
@@ -1384,10 +1384,10 @@ private fun Dashboard(
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = Teal, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = Navy)
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -1396,11 +1396,11 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
 private fun ActionCard(label: String, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = Navy, fontWeight = FontWeight.SemiBold)
+            Text(label, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -1428,7 +1428,7 @@ private fun PatientPage(
         )
         var sortMenuExpanded by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
-            Text("Sort patients:", color = Navy, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Text("Sort patients:", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.width(10.dp))
             Box {
                 OutlinedButton(onClick = { sortMenuExpanded = true }) {
@@ -1457,17 +1457,17 @@ private fun PatientPage(
         if (filtered.isEmpty()) EmptyMessage(if (patients.isEmpty()) strings("emptyPatients") else "No matching patients")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { patient ->
-                Card(modifier = Modifier.fillMaxWidth().clickable { onOpen(patient) }, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Card(modifier = Modifier.fillMaxWidth().clickable { onOpen(patient) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(14.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(patient.name, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                            Text(patient.code, color = Teal, style = MaterialTheme.typography.bodySmall)
+                            Text(patient.name, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            Text(patient.code, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
                         }
                         IconButton(onClick = {
                             val number = patient.phone.ifBlank { patient.phone2 }
                             if (number.isNotBlank()) runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number"))) }
                         }, enabled = patient.phone.isNotBlank() || patient.phone2.isNotBlank()) {
-                            Icon(Icons.Filled.Call, contentDescription = "Call patient", tint = Teal)
+                            Icon(Icons.Filled.Call, contentDescription = "Call patient", tint = MaterialTheme.colorScheme.secondary)
                         }
                         IconButton(onClick = {
                             val number = patient.phone.ifBlank { patient.phone2 }.filter { it.isDigit() || it == '+' }
@@ -1476,7 +1476,7 @@ private fun PatientPage(
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waNumber"))) }
                             }
                         }, enabled = patient.phone.isNotBlank() || patient.phone2.isNotBlank()) {
-                            Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", tint = Teal)
+                            Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", tint = MaterialTheme.colorScheme.secondary)
                         }
                     }
                 }
@@ -1513,9 +1513,9 @@ private fun PatientProfilePage(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("← ${s("patients")}") }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(patient.code, color = Teal, fontWeight = FontWeight.Bold); TextButton(onClick = onEditPatient) { Text("Edit") } }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(patient.code, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold); TextButton(onClick = onEditPatient) { Text("Edit") } }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Navy), shape = RoundedCornerShape(18.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
                     Text(patient.name, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     if (patient.phone.isNotBlank()) CopyablePhone(patient.phone, "Primary")
@@ -1543,7 +1543,7 @@ private fun PatientProfilePage(
             }
         }
         item {
-            Button(onClick = onOpenOdontogram, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+            Button(onClick = onOpenOdontogram, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
                 Text("Open interactive dental chart / Odontogram")
             }
         }
@@ -1557,7 +1557,7 @@ private fun PatientProfilePage(
                 .sortedWith(compareBy<Appointment> { it.date }.thenBy { it.time }).firstOrNull()
             if (upcoming == null) Text("No upcoming appointment.")
             else {
-                Text("${upcoming.date} • ${upcoming.time}", color = Navy, fontWeight = FontWeight.Bold)
+                Text("${upcoming.date} • ${upcoming.time}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 if (upcoming.reason.isNotBlank()) Text(upcoming.reason)
                 Text("Status: ${upcoming.status}")
             }
@@ -1572,7 +1572,7 @@ private fun PatientProfilePage(
             treatments.forEach { Text("${it.title}: ${it.details} — ${it.status}") }
         } }
         item { ProfileSection("Invoices (${invoices.size})") {
-            Button(onClick = onCreateInvoice, colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("＋ Create invoice") }
+            Button(onClick = onCreateInvoice, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("＋ Create invoice") }
             if (invoices.isEmpty()) Text("No invoices for this patient yet.")
             invoices.sortedByDescending { it.id }.forEach { invoice ->
                 val invoicePayments = payments.filter { it.invoiceId == invoice.id }
@@ -1580,11 +1580,11 @@ private fun PatientProfilePage(
                 val totals = invoiceTotalsByCurrency(invoice.id, invoiceLineItems, invoiceDiscounts)
                 val balances = invoiceBalancesByCurrency(invoice.id, totals, payments)
                 var confirmUnlock by remember(invoice.id) { mutableStateOf(false) }
-                Card(colors = CardDefaults.cardColors(containerColor = Ivory), shape = RoundedCornerShape(12.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(12.dp)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(invoice.invoiceNumber, color = Navy, fontWeight = FontWeight.Bold)
-                            Text(if (invoice.locked) "LOCKED" else "OPEN", color = if (invoice.locked) Color(0xFFB3261E) else Sage, fontWeight = FontWeight.Bold)
+                            Text(invoice.invoiceNumber, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text(if (invoice.locked) "LOCKED" else "OPEN", color = if (invoice.locked) Color(0xFFB3261E) else MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
                         }
                         Text("${invoice.date} • ${invoiceItems.size} service(s)")
                         invoiceItems.forEach { line ->
@@ -1634,9 +1634,9 @@ private fun PatientProfilePage(
             payments.forEach { Text("${it.amount} ${it.currency} • ${it.date} ${it.note}") }
         } }
         item { ProfileSection("Patient documents (${attachments.size})") {
-            Text("Files added here stay linked to patient ID ${patient.code}.", color = Sage)
+            Text("Files added here stay linked to patient ID ${patient.code}.", color = MaterialTheme.colorScheme.tertiary)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAddAttachment, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+                Button(onClick = onAddAttachment, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
                     Text("＋ Add documents")
                 }
                 OutlinedButton(onClick = onAddFromGallery, modifier = Modifier.weight(1f)) {
@@ -1679,15 +1679,15 @@ private fun OdontogramPage(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onBack) { Text("← Patient") }
-                Text(patient.code, color = Teal, fontWeight = FontWeight.Bold)
+                Text(patient.code, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             }
-            Text("Dental chart · ${patient.name}", color = Navy, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Dental chart · ${patient.name}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Select a tooth, surface and condition, then save the finding.", color = Color.Gray)
         }
-        item { Text("Permanent teeth", fontWeight = FontWeight.Bold, color = Navy) }
+        item { Text("Permanent teeth", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         item { ToothRow(permanentUpper, selectedTooth) { selectedTooth = it } }
         item { ToothRow(permanentLower, selectedTooth) { selectedTooth = it } }
-        item { Text("Primary teeth", fontWeight = FontWeight.Bold, color = Navy) }
+        item { Text("Primary teeth", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         item { ToothRow(primaryUpper, selectedTooth) { selectedTooth = it } }
         item { ToothRow(primaryLower, selectedTooth) { selectedTooth = it } }
         item {
@@ -1732,11 +1732,11 @@ private fun ToothRow(teeth: List<String>, selected: String, onSelect: (String) -
             Surface(
                 modifier = Modifier.weight(1f).height(42.dp).clickable { onSelect(tooth) },
                 shape = RoundedCornerShape(6.dp),
-                color = if (active) Teal else Color.White,
-                border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Navy else MaterialTheme.colorScheme.outlineVariant)
+                color = if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(tooth, color = if (active) Color.White else Navy, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(tooth, color = if (active) Color.White else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1745,9 +1745,9 @@ private fun ToothRow(teeth: List<String>, selected: String, onSelect: (String) -
 
 @Composable
 private fun ProfileSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -1807,10 +1807,10 @@ private fun AppointmentPage(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
-                Text("Appointments", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
-                Text("Manage your daily schedule", color = Sage, style = MaterialTheme.typography.bodySmall)
+                Text("Appointments", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("Manage your daily schedule", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
             }
-            Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = Teal)) {
+            Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
                 Text("＋  New appointment")
             }
         }
@@ -1840,7 +1840,7 @@ private fun AppointmentPage(
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             symbol,
-                            color = if (selected) Navy else Color(0xFF596574),
+                            color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF596574),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -1867,9 +1867,9 @@ private fun AppointmentPage(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(if (selectedDate == today) "Today" else selectedDate,
-                    color = Navy, fontWeight = FontWeight.Bold)
+                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("${dateAppointments.size} appointments",
-                    color = Teal, style = MaterialTheme.typography.bodySmall)
+                    color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
             }
             OutlinedButton(
                 onClick = { showAppointmentDatePicker = true },
@@ -1920,7 +1920,7 @@ private fun AppointmentPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(monthLabel, style = MaterialTheme.typography.titleLarge, color = Navy, fontWeight = FontWeight.Bold)
+                        Text(monthLabel, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(onClick = {
                                 val c = java.util.Calendar.getInstance().apply {
@@ -1950,7 +1950,7 @@ private fun AppointmentPage(
                                     view = datePickerReturnView
                                     returnAfterDatePick = false
                                 }
-                            }) { Text("Today", color = Navy, fontWeight = FontWeight.SemiBold) }
+                            }) { Text("Today", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
@@ -1958,7 +1958,7 @@ private fun AppointmentPage(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { weekday ->
                             Text(weekday, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -1986,7 +1986,7 @@ private fun AppointmentPage(
                                 shape = RoundedCornerShape(10.dp),
                                 border = androidx.compose.foundation.BorderStroke(
                                     if (selected) 2.dp else 0.7.dp,
-                                    if (selected) Teal else Color(0xFFE0E3E5)
+                                    if (selected) MaterialTheme.colorScheme.secondary else Color(0xFFE0E3E5)
                                 ),
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (selected) Color(0xFFDDF3EA) else Color.White
@@ -1994,14 +1994,14 @@ private fun AppointmentPage(
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     if (day != null) {
-                                        Text(day.toString(), color = if (selected) Navy else Color(0xFF596574),
+                                        Text(day.toString(), color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF596574),
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                                         if (dayItems.isNotEmpty()) {
-                                            Text("${dayItems.size} appt", color = Teal,
+                                            Text("${dayItems.size} appt", color = MaterialTheme.colorScheme.secondary,
                                                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                             dayItems.take(2).forEach { appt ->
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Box(Modifier.size(5.dp).background(Teal, RoundedCornerShape(50)))
+                                                    Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(50)))
                                                     Text(appt.time, color = Color(0xFF26765F), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                                 }
                                             }
@@ -2017,7 +2017,7 @@ private fun AppointmentPage(
                     }
                 }
                 item {
-                    Text("Appointments on $selectedDate · ${dateAppointments.size}", color = Navy, fontWeight = FontWeight.Bold)
+                    Text("Appointments on $selectedDate · ${dateAppointments.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
                 if (dateAppointments.isEmpty()) {
                     item {
@@ -2130,7 +2130,7 @@ private fun AppointmentPage(
                     OutlinedTextField(value = messageDraft, onValueChange = { messageDraft = it }, label = { Text("Custom message") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
                     OutlinedTextField(value = followUpHours, onValueChange = { followUpHours = it.filter(Char::isDigit).take(3) }, label = { Text("Remind me after (hours)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(value = dentistWhatsApp, onValueChange = { dentistWhatsApp = it }, label = { Text("Your WhatsApp number (with country code)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                    Text("After sending, return here and tap “I sent it” to start the no-reply timer.", style = MaterialTheme.typography.bodySmall, color = Sage)
+                    Text("After sending, return here and tap “I sent it” to start the no-reply timer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                 }
             },
             confirmButton = {
@@ -2224,9 +2224,9 @@ private fun AppointmentPage(
             Surface(
                 modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 540.dp),
                 shape = RoundedCornerShape(22.dp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 18.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, Teal)
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(16.dp),
@@ -2238,9 +2238,9 @@ private fun AppointmentPage(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(previewDate, color = Navy, fontWeight = FontWeight.Bold,
+                            Text(previewDate, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleLarge)
-                            Text("${previewAppointments.size} appointments", color = Teal,
+                            Text("${previewAppointments.size} appointments", color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.SemiBold)
                         }
                         TextButton(onClick = { expandedDate = null }) { Text("Close") }
@@ -2287,7 +2287,7 @@ private fun AppointmentCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
     ) {
@@ -2302,7 +2302,7 @@ private fun AppointmentCard(
                     Text(
                         appointment.patientName,
                         modifier = Modifier.fillMaxWidth(),
-                        color = Navy,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
@@ -2312,7 +2312,7 @@ private fun AppointmentCard(
                 Text(
                     appointment.time,
                     modifier = Modifier.widthIn(min = 54.dp),
-                    color = Teal,
+                    color = MaterialTheme.colorScheme.secondary,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
@@ -2325,7 +2325,7 @@ private fun AppointmentCard(
             patient?.phone?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone") }
             patient?.phone2?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone 2") }
             if (appointment.reason.isNotBlank()) {
-                Text("Treatment: ${appointment.reason}", color = Navy, fontWeight = FontWeight.Medium)
+                Text("Treatment: ${appointment.reason}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             }
             if (appointment.performedToday.isNotBlank()) {
                 Text("Done today: ${appointment.performedToday}", style = MaterialTheme.typography.bodySmall)
@@ -2334,7 +2334,7 @@ private fun AppointmentCard(
                 Text("Next visit: ${appointment.nextVisitPlan}", style = MaterialTheme.typography.bodySmall)
             }
             Text("Status: ${statusLabel(s, appointment.status)}",
-                color = if (appointment.status == "Completed") Teal else Navy,
+                color = if (appointment.status == "Completed") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold)
             Row(
                 Modifier.fillMaxWidth(),
@@ -2412,17 +2412,17 @@ private fun PaymentPage(s: (String) -> String, payments: List<Payment>) {
         (fromDate.isBlank() || item.date >= fromDate) && (toDate.isBlank() || item.date <= toDate)
     }.sortedByDescending { it.date }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(s("payments"), style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
-        Text("Payment history · read only", color = Sage)
+        Text(s("payments"), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text("Payment history · read only", color = MaterialTheme.colorScheme.tertiary)
         DatePickerField("From", fromDate) { fromDate = it }
         DatePickerField("To", toDate) { toDate = it }
         TextButton(onClick = { fromDate = ""; toDate = "" }) { Text("Clear date filter") }
         if (filtered.isEmpty()) EmptyMessage(s("emptyPayments"))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { item ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(14.dp)) {
                     Column(Modifier.padding(14.dp)) {
-                        Text(item.patientName, color = Navy, fontWeight = FontWeight.Bold)
+                        Text(item.patientName, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         Text("${item.amount} ${item.currency}  •  ${item.date}")
                         if (item.note.isNotBlank()) Text(item.note)
                         if (item.receiptNumber.isNotBlank()) Text("Receipt: ${item.receiptNumber}", style = MaterialTheme.typography.bodySmall)
@@ -2448,9 +2448,9 @@ private fun InvoicePage(
             val total = invoice.totalAmount.toDoubleOrNull() ?: 0.0
             val remaining = (total - paid).coerceAtLeast(0.0)
             val isPaid = remaining <= 0.000001
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(invoice.invoiceNumber, color = Navy, fontWeight = FontWeight.Bold)
+                    Text(invoice.invoiceNumber, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(invoice.patientName + " · " + invoice.patientCode)
                     Text(invoice.serviceDescription)
                     Text("Date: ${invoice.date}")
@@ -2547,7 +2547,7 @@ private fun InvoiceDialog(
                 Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text("Patient", fontWeight = FontWeight.SemiBold, color = Navy)
+                Text("Patient", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 var patientMenu by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(onClick = { patientMenu = true }, modifier = Modifier.fillMaxWidth(), enabled = patients.isNotEmpty()) {
@@ -2562,13 +2562,13 @@ private fun InvoiceDialog(
                         }
                     }
                 }
-                Text("Service line items", color = Navy, fontWeight = FontWeight.Bold)
+                Text("Service line items", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 lines.forEachIndexed { index, line ->
                     var catalogueExpanded by remember(index) { mutableStateOf(false) }
-                    Card(colors = CardDefaults.cardColors(containerColor = Ivory)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Service ${index + 1}", color = Navy, fontWeight = FontWeight.Bold)
+                                Text("Service ${index + 1}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 if (lines.size > 1) TextButton(onClick = { lines.removeAt(index) }) { Text("Remove", color = Color(0xFFB3261E)) }
                             }
                             if (services.isNotEmpty()) {
@@ -2628,7 +2628,7 @@ private fun InvoiceDialog(
                     Text("＋ Add another service")
                 }
                 Field("Invoice discount (%) applied separately per currency", invoiceDiscount) { invoiceDiscount = it }
-                Text("Preview (separate currencies)", color = Navy, fontWeight = FontWeight.Bold)
+                Text("Preview (separate currencies)", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 validLines.groupBy { it.currency.uppercase() }.forEach { (currency, currencyLines) ->
                     val subtotal = currencyLines.sumOf { row ->
                         val base = row.price.toDoubleOrNull() ?: 0.0
@@ -2689,7 +2689,7 @@ private fun InvoicePaymentDialog(
                         }
                     }
                 }
-                Text("Outstanding: ${"%.2f".format(Locale.US, outstanding)} ${currency}", fontWeight = FontWeight.Bold, color = Navy)
+                Text("Outstanding: ${"%.2f".format(Locale.US, outstanding)} ${currency}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Field("Payment amount", amount) { amount = it }
                 DatePickerField("Payment date", date) { date = it }
                 Field("Payment note / method", note) { note = it }
@@ -2717,9 +2717,9 @@ private fun TreatmentPage(s: (String) -> String, treatments: List<Treatment>, on
     if (treatments.isEmpty()) EmptyMessage(s("emptyTreatments"))
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(treatments, key = { it.id }) { item ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(14.dp)) {
-                    Text(item.patientName, color = Navy, fontWeight = FontWeight.Bold)
+                    Text(item.patientName, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(item.title, fontWeight = FontWeight.SemiBold)
                     Text(item.details)
                     Text("${s("status")}: ${s("planned")}")
@@ -2732,16 +2732,16 @@ private fun TreatmentPage(s: (String) -> String, treatments: List<Treatment>, on
 @Composable
 private fun PageHeader(title: String, action: String, onAdd: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
-        Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = Teal)) { Text("+") }
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("+") }
     }
-    Text(action, color = Navy, style = MaterialTheme.typography.bodySmall)
+    Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
     Spacer(Modifier.height(10.dp))
 }
 
 @Composable
 private fun EmptyMessage(message: String) {
-    Text(message, color = Sage, modifier = Modifier.padding(vertical = 12.dp))
+    Text(message, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(vertical = 12.dp))
 }
 
 private fun statusLabel(s: (String) -> String, status: String) = when (status) {
@@ -2754,7 +2754,7 @@ private fun statusLabel(s: (String) -> String, status: String) = when (status) {
 @Composable
 private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Gender *", color = Navy, fontWeight = FontWeight.SemiBold)
+        Text("Gender *", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Male", "Female").forEach { option ->
                 val selected = value == option
@@ -2798,7 +2798,7 @@ private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
 @Composable
 private fun PreferredLanguageSelector(value: String, onValueChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Patient WhatsApp language *", color = Navy, fontWeight = FontWeight.SemiBold)
+        Text("Patient WhatsApp language *", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 Triple("Ku", "Kurdish", Color(0xFF16834A)),
@@ -2860,19 +2860,19 @@ private fun EditPatientDialog(
                 DatePickerField(label = "Date of birth", value = dob, onValueChange = { dob = it })
                 GenderSelector(value = gender, onValueChange = { gender = it })
                 PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })
-                Text("Treatment categories", color = Navy, fontWeight = FontWeight.SemiBold)
+                Text("Treatment categories", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 categories.forEach { category -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = category in selected, onCheckedChange = { checked -> selected = if (checked) selected + category else selected - category })
                     Text(category)
                 } }
-                custom.forEach { Text("✓ $it", color = Teal) }
+                custom.forEach { Text("✓ $it", color = MaterialTheme.colorScheme.secondary) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(value = customInput, onValueChange = { customInput = it }, label = { Text("Custom category") }, modifier = Modifier.weight(1f))
                     TextButton(onClick = { val v = customInput.trim(); if (v.isNotBlank() && (categories + custom).none { it.equals(v, true) }) custom = custom + v; customInput = "" }) { Text("Add") }
                 }
                 Field("Medical history", history) { history = it }
                 Field("Notes", notes) { notes = it }
-                Text("Patient code remains unchanged: ${patient.code}", color = Teal)
+                Text("Patient code remains unchanged: ${patient.code}", color = MaterialTheme.colorScheme.secondary)
             }
         },
         confirmButton = { TextButton(enabled = first.isNotBlank() && last.isNotBlank() && gender.isNotBlank() && preferredLanguage.isNotBlank() && (selected.isNotEmpty() || custom.isNotEmpty()), onClick = { onSave(first, middle, last, phone, phone2, dob, gender, preferredLanguage, (selected + custom).joinToString(", "), history, notes) }) { Text("Save changes") } },
@@ -2927,8 +2927,8 @@ private fun PatientDialog(
                 GenderSelector(value = gender, onValueChange = { gender = it })
                 PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })
                 Field("Or enter birthday (YYYY-MM-DD)", dob) { dob = it }
-                Text("Age will be calculated automatically", color = Teal, style = MaterialTheme.typography.bodySmall)
-                Text("Treatment categories (select all that apply)", color = Navy, fontWeight = FontWeight.SemiBold)
+                Text("Age will be calculated automatically", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                Text("Treatment categories (select all that apply)", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 allCategories.forEach { category ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = category in selectedCategories, onCheckedChange = { checked ->
@@ -2937,7 +2937,7 @@ private fun PatientDialog(
                         Text(category)
                     }
                 }
-                customCategories.forEach { category -> Text("✓ $category", color = Teal) }
+                customCategories.forEach { category -> Text("✓ $category", color = MaterialTheme.colorScheme.secondary) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(value = customCategory, onValueChange = { customCategory = it }, label = { Text("Custom category") }, modifier = Modifier.weight(1f), singleLine = true)
                     TextButton(onClick = {
@@ -2950,7 +2950,7 @@ private fun PatientDialog(
                 Field(s("notes"), notes) { notes = it }
                 if (duplicateWarning) {
                     Text("Possible duplicate found. Shared family phone numbers and identical names are allowed. Existing records will not be changed.", color = Color(0xFFB26A00), fontWeight = FontWeight.SemiBold)
-                    duplicateMatches.forEach { Text("${it.name} · ${it.code}", color = Navy) }
+                    duplicateMatches.forEach { Text("${it.name} · ${it.code}", color = MaterialTheme.colorScheme.primary) }
                 }
             }
         },
@@ -3025,7 +3025,7 @@ private fun AppointmentDialog(
                 if (selectedPatient != null) {
                     Text(
                         "Selected: ${selectedPatient!!.name} · ${selectedPatient!!.code}",
-                        color = Teal,
+                        color = MaterialTheme.colorScheme.secondary,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -3056,7 +3056,7 @@ private fun AppointmentDialog(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
                                 ) {
                                     Column(Modifier.fillMaxWidth()) {
-                                        Text(patient.name, color = Navy, fontWeight = FontWeight.SemiBold)
+                                        Text(patient.name, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             "${patient.code}  ·  ${patient.phone}${if (patient.phone2.isNotBlank()) "  ·  ${patient.phone2}" else ""}",
                                             color = Color(0xFF596574),
@@ -3268,7 +3268,7 @@ private fun calculateAge(dateOfBirth: String): String {
 }
 
 @Composable
-private fun CopyablePhone(number: String, label: String, textColor: Color = Navy) {
+private fun CopyablePhone(number: String, label: String, textColor: Color = MaterialTheme.colorScheme.primary) {
     val context = LocalContext.current
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -3307,13 +3307,13 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Navy
             val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
             runCatching { context.startActivity(intent) }
         }) {
-            Icon(Icons.Default.Call, contentDescription = "Open phone dialer", tint = Teal)
+            Icon(Icons.Default.Call, contentDescription = "Open phone dialer", tint = MaterialTheme.colorScheme.secondary)
         }
         IconButton(onClick = {
             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Phone number", number))
         }) {
-            Icon(Icons.Default.ContentCopy, contentDescription = "Copy phone number", tint = Navy)
+            Icon(Icons.Default.ContentCopy, contentDescription = "Copy phone number", tint = MaterialTheme.colorScheme.primary)
         }
         IconButton(onClick = {
             val digits = toIraqiWhatsAppNumber(number)
