@@ -30,7 +30,8 @@ data class Patient(
     val specialty: String = "General",
     val medicalHistory: String = "",
     val notes: String = "",
-    @ColumnInfo(defaultValue = "0") val archived: Boolean = false
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val lastModified: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "appointments")
@@ -303,7 +304,7 @@ interface ClinicDao {
 
 @Database(
     entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -370,6 +371,63 @@ abstract class ClinicDatabase : RoomDatabase() {
                 db.execSQL("INSERT INTO invoice_line_items (invoiceId, serviceName, serviceDate, toothReference, status, price, currency, discountType, discountValue) SELECT id, serviceDescription, date, '', 'Completed', totalAmount, currency, 'NONE', '0' FROM invoices")
             }
         }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE patients ADD COLUMN lastModified INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000")
+                // Keep the timestamp current for every patient-linked clinical or financial change.
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_patient_profile_modified AFTER UPDATE ON patients
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE id = NEW.id; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_appointment_insert AFTER INSERT ON appointments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_appointment_update AFTER UPDATE ON appointments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_appointment_delete AFTER DELETE ON appointments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_invoice_insert AFTER INSERT ON invoices
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_invoice_update AFTER UPDATE ON invoices
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_invoice_delete AFTER DELETE ON invoices
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_payment_insert AFTER INSERT ON payments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_payment_update AFTER UPDATE ON payments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_payment_delete AFTER DELETE ON payments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = OLD.invoiceId); END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_lineitem_insert AFTER INSERT ON invoice_line_items
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_lineitem_update AFTER UPDATE ON invoice_line_items
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_lineitem_delete AFTER DELETE ON invoice_line_items
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = OLD.invoiceId); END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_treatment_insert AFTER INSERT ON treatments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE name = NEW.patientName; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_treatment_update AFTER UPDATE ON treatments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE name = NEW.patientName; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_treatment_delete AFTER DELETE ON treatments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE name = OLD.patientName; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_attachment_insert AFTER INSERT ON patient_attachments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_attachment_delete AFTER DELETE ON patient_attachments
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_odontogram_insert AFTER INSERT ON odontogram_entries
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_odontogram_update AFTER UPDATE ON odontogram_entries
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_odontogram_delete AFTER DELETE ON odontogram_entries
+                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
+            }
+        }
+
         @Volatile private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
@@ -378,7 +436,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinic_manager.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { INSTANCE = it }
             }
     }
 }
