@@ -336,32 +336,32 @@ private fun ClinicApp() {
     MaterialTheme(
         colorScheme = if (isDarkMode) {
             darkColorScheme(
-                primary = Color(0xFF9CC7FF),
-                secondary = Color(0xFF65D6C8),
-                tertiary = Color(0xFFB8CDAA),
-                background = Color(0xFF101820),
-                surface = Color(0xFF1B2733),
-                onPrimary = Color(0xFF102033),
-                onSecondary = Color(0xFF062B28),
-                onBackground = Color(0xFFEAF1F7),
-                onSurface = Color(0xFFEAF1F7),
-                onSurfaceVariant = Color(0xFFB8C5D1),
-                outline = Color(0xFF526170),
-                surfaceVariant = Color(0xFF293846)
+                primary = Color(0xFFA9D1F5),
+                secondary = Color(0xFF79BCEB),
+                tertiary = Color(0xFFB6D5ED),
+                background = Color(0xFF101C2A),
+                surface = Color(0xFF192A3B),
+                onPrimary = Color(0xFF17324A),
+                onSecondary = Color(0xFF17324A),
+                onBackground = Color(0xFFEAF4FC),
+                onSurface = Color(0xFFEAF4FC),
+                onSurfaceVariant = Color(0xFFB9CAD9),
+                outline = Color(0xFF52697D),
+                surfaceVariant = Color(0xFF263C50)
             )
         } else {
             lightColorScheme(
-                primary = Color(0xFF173B63),
-                secondary = Color(0xFF28AFA4),
-                tertiary = Color(0xFF789A87),
-                background = Color(0xFFF4F7FA),
+                primary = Color(0xFF4B91CF),
+                secondary = Color(0xFF79BCEB),
+                tertiary = Color(0xFF8DB8D8),
+                background = Color(0xFFF7FBFF),
                 surface = Color.White,
                 onPrimary = Color.White,
-                onBackground = Color(0xFF182B3A),
-                onSurface = Color(0xFF182B3A),
-                onSurfaceVariant = Color(0xFF647586),
-                outline = Color(0xFFD9E2EA),
-                surfaceVariant = Color(0xFFEAF0F5)
+                onBackground = Color(0xFF243B53),
+                onSurface = Color(0xFF243B53),
+                onSurfaceVariant = Color(0xFF60758A),
+                outline = Color(0xFFDCE8F3),
+                surfaceVariant = Color(0xFFEDF5FC)
             )
         },
         typography = Typography()
