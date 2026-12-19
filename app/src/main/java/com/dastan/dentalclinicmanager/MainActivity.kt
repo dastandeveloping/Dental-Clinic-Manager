@@ -506,7 +506,8 @@ private fun ClinicApp() {
                             onEdit = { editingInvoiceService = it; showInvoiceServiceDialog = true },
                             onArchive = { service -> scope.launch { dao.archiveInvoiceService(service.id) } }
                         )
-                        "calculator" -> ClinicCalculatorPage()\n                        "currencyConverter" -> CurrencyConverterPage()
+                        "calculator" -> ClinicCalculatorPage()
+                        "currencyConverter" -> CurrencyConverterPage()
                         "payments" -> PaymentPage(strings, payments)
                         "media" -> PatientMediaExportPage(
                             attachments = mediaToExport,
@@ -1299,7 +1300,9 @@ private fun CurrencyConverterPage() {
             }
         }
     }
-}\n\nprivate fun navSymbol(route: String) = when (route) {
+}
+
+private fun navSymbol(route: String) = when (route) {
     "home" -> "⌂"
     "patients" -> "♙"
     "appointments" -> "▦"
