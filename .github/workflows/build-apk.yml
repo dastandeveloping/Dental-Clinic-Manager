@@ -1153,6 +1153,24 @@ jobs:
 
           target_path.write_text(target, encoding="utf-8")
           PY
+          # The calculator composable is merged from the development source;
+          # bring along its typography imports because the ZIP foundation predates them.
+          python3 - "$MAIN" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          required = (
+              ("import androidx.compose.ui.text.style.TextAlign", "import androidx.compose.ui.text.font.FontWeight"),
+              ("import androidx.compose.ui.unit.sp", "import androidx.compose.ui.unit.dp"),
+          )
+          for import_line, anchor in required:
+              if import_line not in source:
+                  if anchor not in source:
+                      raise SystemExit(f"Cannot merge {import_line}: import anchor {anchor} is missing.")
+                  source = source.replace(anchor, anchor + "\\n" + import_line, 1)
+          path.write_text(source)
+          print("PASS: calculator TextAlign and sp imports merged")
+          PY
           grep -Fq 'GenderSelector(value = gender, onValueChange = { gender = it })' "$MAIN" || {
             echo "::error::Patient registration gender control is not connected in merged APK source."
             exit 1
