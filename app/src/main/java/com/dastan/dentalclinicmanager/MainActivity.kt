@@ -57,10 +57,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Navy = Color(0xFF163B63)
-private val Teal = Color(0xFF36AFA3)
-private val Sage = Color(0xFF91AA91)
-private val Ivory = Color(0xFFF6F7F2)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +84,11 @@ private fun ClinicApp() {
     fun changeAppLanguage(value: AppLanguage) {
         language = value
         appSettings.edit().putString("app_language", value.name).apply()
+    }
+    var isDarkMode by remember { mutableStateOf(appSettings.getBoolean("dark_mode", false)) }
+    fun changeThemeMode(value: Boolean) {
+        isDarkMode = value
+        appSettings.edit().putBoolean("dark_mode", value).apply()
     }
     var showLanguageMenu by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf("home") }
@@ -333,27 +334,53 @@ private fun ClinicApp() {
     val strings: (String) -> String = { tr(language, it) }
 
     MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Navy,
-            secondary = Teal,
-            tertiary = Sage,
-            background = Ivory,
-            surface = Color.White
-        ),
+        colorScheme = if (isDarkMode) {
+            darkColorScheme(
+                primary = Color(0xFF9CC7FF),
+                secondary = Color(0xFF65D6C8),
+                tertiary = Color(0xFFB8CDAA),
+                background = Color(0xFF101820),
+                surface = Color(0xFF1B2733),
+                onPrimary = Color(0xFF102033),
+                onSecondary = Color(0xFF062B28),
+                onBackground = Color(0xFFEAF1F7),
+                onSurface = Color(0xFFEAF1F7),
+                onSurfaceVariant = Color(0xFFB8C5D1),
+                outline = Color(0xFF526170),
+                surfaceVariant = Color(0xFF293846)
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF173B63),
+                secondary = Color(0xFF28AFA4),
+                tertiary = Color(0xFF789A87),
+                background = Color(0xFFF4F7FA),
+                surface = Color.White,
+                onPrimary = Color.White,
+                onBackground = Color(0xFF182B3A),
+                onSurface = Color(0xFF182B3A),
+                onSurfaceVariant = Color(0xFF647586),
+                outline = Color(0xFFD9E2EA),
+                surfaceVariant = Color(0xFFEAF0F5)
+            )
+        },
         typography = Typography()
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
             Scaffold(
-                containerColor = Ivory,
+                containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
                     TopAppBar(
                         title = {
-                            Text(strings("app"), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(strings("app"), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                         },
                         actions = {
+                            IconButton(onClick = { changeThemeMode(!isDarkMode) }) {
+                                Text(if (isDarkMode) "☀️" else "🌙", style = MaterialTheme.typography.titleLarge)
+                            }
                             Box {
                                 IconButton(onClick = { showLanguageMenu = true }) {
-                                    Text("🌐", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                    Text("🌐", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleLarge)
                                 }
                                 DropdownMenu(
                                     expanded = showLanguageMenu,
@@ -378,11 +405,11 @@ private fun ClinicApp() {
                                 }
                             }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy)
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary, titleContentColor = MaterialTheme.colorScheme.onPrimary, actionIconContentColor = MaterialTheme.colorScheme.onPrimary)
                     )
                 },
                 bottomBar = {
-                    if (screen !in setOf("calculator", "currencyConverter")) NavigationBar(containerColor = Color.White) {
+                    if (screen !in setOf("calculator", "currencyConverter")) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                         listOf(
                             "home" to "Home",
                             "patients" to "Patients",
@@ -552,7 +579,7 @@ private fun ClinicApp() {
                     Text("$newCount new · $duplicateCount duplicate codes")
                     preview.take(20).forEach { Text("${it.code} · ${it.name}", style = MaterialTheme.typography.bodySmall) }
                     if (preview.size > 20) Text("And ${preview.size - 20} more…")
-                    Text("Existing patient codes will be skipped. Existing records will not be overwritten.", color = Sage)
+                    Text("Existing patient codes will be skipped. Existing records will not be overwritten.", color = MaterialTheme.colorScheme.tertiary)
                 }
             },
             confirmButton = {
@@ -801,15 +828,15 @@ private fun PatientMediaExportPage(
     val grouped = attachments.groupBy { it.patientCode }.toSortedMap()
     val photoCount = attachments.count { it.mimeType.startsWith("image/", true) }
     val videoCount = attachments.size - photoCount
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Patient Media Export", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Patient Media Export", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text("Package all photos and videos attached to patient profiles into one ZIP, separated into folders by patient code.", color = Color.DarkGray)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             MediaCountCard("Patients", grouped.size.toString(), Modifier.weight(1f))
             MediaCountCard("Photos", photoCount.toString(), Modifier.weight(1f))
             MediaCountCard("Videos", videoCount.toString(), Modifier.weight(1f))
         }
-        if (attachments.isEmpty()) Text("No patient photos or videos are currently attached to patient profiles.", color = Color.Gray)
+        if (attachments.isEmpty()) Text("No patient photos or videos are currently attached to patient profiles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else {
             Text("Included patient folders", fontWeight = FontWeight.SemiBold, color = Navy)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1228,7 +1255,7 @@ private fun ClinicCalculatorPage() {
         listOf("1", "2", "3", "+"),
         listOf("±", "0", ".", "=")
     )
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(Modifier.fillMaxWidth().weight(1.5f).padding(horizontal = 26.dp, vertical = 12.dp), contentAlignment = Alignment.BottomEnd) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(expression, color = Color(0xFF777777), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.End)
@@ -1275,7 +1302,7 @@ private fun CurrencyConverterPage() {
     var rate by remember { mutableStateOf("170000") }
     var converterTab by remember { mutableIntStateOf(0) }
     var iqdAmount by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Color.White).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Currency converter", color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
         TabRow(selectedTabIndex = converterTab) {
             listOf("USD → IQD", "IQD → USD", "100 USD rate").forEachIndexed { index, label ->
@@ -1288,7 +1315,7 @@ private fun CurrencyConverterPage() {
                 Field("Amount in USD", usd) { usd = it }
                 val baseRate = rate.toDoubleOrNull() ?: 0.0
                 val converted = (usd.toDoubleOrNull() ?: 0.0) * baseRate / 100.0
-                Text("IQD result: " + "%,.0f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text("IQD result: " + "%,.0f".format(Locale.US, converted), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 Text("Based on 100 USD = " + "%,.0f IQD".format(Locale.US, baseRate), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             }
             1 -> {
@@ -1357,7 +1384,7 @@ private fun Dashboard(
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, color = Teal, fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.bodySmall, color = Navy)
@@ -1370,7 +1397,7 @@ private fun ActionCard(label: String, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        shape = RoundedCornerShape(14.dp)
+        shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Navy, fontWeight = FontWeight.SemiBold)
@@ -1706,7 +1733,7 @@ private fun ToothRow(teeth: List<String>, selected: String, onSelect: (String) -
                 modifier = Modifier.weight(1f).height(42.dp).clickable { onSelect(tooth) },
                 shape = RoundedCornerShape(6.dp),
                 color = if (active) Teal else Color.White,
-                border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Navy else Color.LightGray)
+                border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Navy else MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(tooth, color = if (active) Color.White else Navy, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
