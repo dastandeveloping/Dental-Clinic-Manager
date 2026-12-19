@@ -1131,6 +1131,26 @@ jobs:
                   raise SystemExit("Invoice integration validation failed; missing: " + required)
           print("PASS: invoice database flows, profile route, multi-currency dialogs, services, calculator and PDF renderer integrated")
 
+          # function_block() may leave an annotation behind when a source
+          # function is separated by blank lines. Normalize duplicate Compose
+          # annotations and ensure the PDF writer stays a normal IO function.
+          import re
+          target, duplicate_annotations = re.subn(
+              r"(?m)^[ \t]*@Composable[ \t]*\n(?:[ \t]*\n[ \t]*@Composable[ \t]*\n)+",
+              "@Composable\n",
+              target
+          )
+          target, pdf_annotations = re.subn(
+              r"(?m)^[ \t]*@Composable[ \t]*\n(?=[ \t]*private fun saveInvoicePdf\()",
+              "",
+              target
+          )
+          if "private fun saveInvoicePdf(" not in target:
+              raise SystemExit("PDF renderer missing after Compose annotation cleanup.")
+          if re.search(r"(?m)^@Composable\s*\n(?:\s*\n@Composable\s*\n)+\s*private fun ", target):
+              raise SystemExit("Duplicate @Composable annotations remain after normalization.")
+          print(f"PASS: Compose annotations normalized (duplicates={duplicate_annotations}, removed from PDF writer={pdf_annotations})")
+
           target_path.write_text(target, encoding="utf-8")
           PY
           grep -Fq 'GenderSelector(value = gender, onValueChange = { gender = it })' "$MAIN" || {
