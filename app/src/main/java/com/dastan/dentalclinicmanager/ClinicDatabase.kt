@@ -178,6 +178,20 @@ interface ClinicDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addInvoice(item: Invoice): Long
 
+    @androidx.room.Transaction
+    suspend fun createInvoiceWithLineItems(
+        invoice: Invoice,
+        items: List<InvoiceLineItem>,
+        discounts: List<InvoiceCurrencyDiscount>
+    ): Long {
+        val newInvoiceId = addInvoice(invoice)
+        addInvoiceLineItems(items.map { it.copy(invoiceId = newInvoiceId.toInt()) })
+        discounts.forEach { discount ->
+            addInvoiceCurrencyDiscount(discount.copy(invoiceId = newInvoiceId.toInt()))
+        }
+        return newInvoiceId
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addTreatment(item: Treatment)
 
@@ -205,6 +219,9 @@ interface ClinicDao {
     @Query("SELECT * FROM invoice_line_items WHERE invoiceId = :invoiceId ORDER BY id")
     fun invoiceLineItems(invoiceId: Int): Flow<List<InvoiceLineItem>>
 
+    @Query("SELECT * FROM invoice_line_items ORDER BY invoiceId, id")
+    fun allInvoiceLineItems(): Flow<List<InvoiceLineItem>>
+
     @Query("SELECT * FROM invoice_line_items WHERE invoiceId = :invoiceId ORDER BY id")
     suspend fun getInvoiceLineItems(invoiceId: Int): List<InvoiceLineItem>
 
@@ -216,6 +233,9 @@ interface ClinicDao {
 
     @Query("SELECT * FROM invoice_currency_discounts WHERE invoiceId = :invoiceId")
     fun invoiceCurrencyDiscounts(invoiceId: Int): Flow<List<InvoiceCurrencyDiscount>>
+
+    @Query("SELECT * FROM invoice_currency_discounts ORDER BY invoiceId, id")
+    fun allInvoiceCurrencyDiscounts(): Flow<List<InvoiceCurrencyDiscount>>
 
     @Query("UPDATE invoices SET locked = :locked WHERE id = :invoiceId")
     suspend fun setInvoiceLocked(invoiceId: Int, locked: Boolean)
