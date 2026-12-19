@@ -494,7 +494,8 @@ private fun ClinicApp() {
                             onPayments = { screen = "payments" },
                             onMediaExport = { screen = "media" },
                             onServicePrices = { screen = "servicePrices" },
-                            onCalculator = { screen = "calculator" }
+                            onCalculator = { screen = "calculator" },
+                            onCurrencyConverter = { screen = "currencyConverter" }
                         )
                         "servicePrices" -> InvoiceServicePage(
                             services = invoiceServices,
@@ -502,7 +503,7 @@ private fun ClinicApp() {
                             onEdit = { editingInvoiceService = it; showInvoiceServiceDialog = true },
                             onArchive = { service -> scope.launch { dao.archiveInvoiceService(service.id) } }
                         )
-                        "calculator" -> ClinicCalculatorPage()
+                        "calculator" -> ClinicCalculatorPage()\n                        "currencyConverter" -> CurrencyConverterPage()
                         "payments" -> PaymentPage(strings, payments)
                         "media" -> PatientMediaExportPage(
                             attachments = mediaToExport,
@@ -993,14 +994,16 @@ private fun MorePage(
     onPayments: () -> Unit,
     onMediaExport: () -> Unit,
     onServicePrices: () -> Unit,
-    onCalculator: () -> Unit
+    onCalculator: () -> Unit,
+    onCurrencyConverter: () -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("More", style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
         Text("Clinic tools and management", color = Color.Gray)
         ActionCard("Payments · read only", onPayments)
         ActionCard("Service price list", onServicePrices)
-        ActionCard("Calculator and exchange", onCalculator)
+        ActionCard("Calculator", onCalculator)
+        ActionCard("Currency converter", onCurrencyConverter)
         ActionCard("Patient Media Export", onMediaExport)
     }
 }
@@ -1221,30 +1224,30 @@ private fun ClinicCalculatorPage() {
         listOf("1", "2", "3", "+"),
         listOf("±", "0", ".", "=")
     )
-    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth().height(300.dp).padding(horizontal = 26.dp, vertical = 22.dp), contentAlignment = Alignment.BottomEnd) {
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        Box(Modifier.fillMaxWidth().weight(1.5f).padding(horizontal = 26.dp, vertical = 12.dp), contentAlignment = Alignment.BottomEnd) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(expression, color = Color(0xFF777777), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.End)
                 Text(result, color = if (error) Color.Red else Color(0xFF171717), style = MaterialTheme.typography.displayLarge,
                     fontWeight = FontWeight.Normal, textAlign = TextAlign.End, maxLines = 1)
             }
         }
-        Row(Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 34.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 34.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
             Text("◷", fontSize = 27.sp, color = Color(0xFF202124))
             Text("▤", fontSize = 25.sp, color = Color(0xFF202124))
             Text("√x", fontSize = 23.sp, color = Color(0xFF202124), fontWeight = FontWeight.Medium)
         }
         Divider(color = Color(0xFFE8E8E8), thickness = 1.dp)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.fillMaxWidth().weight(5f).padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             rows.forEach { rowKeys ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     rowKeys.forEach { key ->
                         val op = key in setOf("−", "×", "÷", "+")
                         val equals = key == "="
                         val circle = op || equals
-                        Box(Modifier.weight(1f).height(78.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                             Surface(
-                                modifier = Modifier.size(if (circle) 68.dp else 66.dp).clickable { press(key) },
+                                modifier = Modifier.size(if (circle) 58.dp else 56.dp).clickable { press(key) },
                                 shape = if (circle) CircleShape else RoundedCornerShape(50),
                                 color = when { equals -> Color(0xFF3296C8); op -> Color(0xFFF0444D); else -> Color.Transparent },
                                 shadowElevation = if (circle) 1.dp else 0.dp
@@ -1259,46 +1262,41 @@ private fun ClinicCalculatorPage() {
                 }
             }
         }
-        OutlinedButton(onClick = { showConverter = !showConverter }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp), shape = RoundedCornerShape(12.dp)) {
-            Text(if (showConverter) "Hide currency converter" else "Currency converter")
+    }\n}\n\n@Composable
+private fun CurrencyConverterPage() {
+    var usd by remember { mutableStateOf("") }
+    var rate by remember { mutableStateOf("170000") }
+    var converterTab by remember { mutableIntStateOf(0) }
+    var iqdAmount by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(Color.White).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Currency converter", color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+        TabRow(selectedTabIndex = converterTab) {
+            listOf("USD → IQD", "IQD → USD", "100 USD rate").forEachIndexed { index, label ->
+                Tab(selected = converterTab == index, onClick = { converterTab = index }, text = { Text(label, maxLines = 1) })
+            }
         }
-        if (showConverter) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Currency converter", color = Navy, fontWeight = FontWeight.Bold)
-                TabRow(selectedTabIndex = converterTab) {
-                    listOf("USD → IQD", "IQD → USD", "100 USD rate").forEachIndexed { index, label ->
-                        Tab(selected = converterTab == index, onClick = { converterTab = index }, text = { Text(label, maxLines = 1) })
-                    }
-                }
-                Text("Set the market rate in the third tab. Conversions use that rate.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                when (converterTab) {
-                    0 -> {
-                        Field("Amount in USD", usd) { usd = it }
-                        val baseRate = (rate.toDoubleOrNull() ?: 0.0)
-                        val converted = (usd.toDoubleOrNull() ?: 0.0) * baseRate / 100.0
-                        Text("IQD result: " + "%,.0f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                        Text("Based on 100 USD = " + "%,.0f IQD".format(Locale.US, baseRate), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                    }
-                    1 -> {
-                        Field("Amount in IQD", iqdAmount) { iqdAmount = it }
-                        val baseRate = (rate.toDoubleOrNull() ?: 0.0)
-                        val converted = if (baseRate > 0.0) (iqdAmount.toDoubleOrNull() ?: 0.0) * 100.0 / baseRate else 0.0
-                        Text("USD result: " + "%.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                    }
-                    else -> {
-                        Field("100 USD equals how many IQD?", rate) { rate = it }
-                        Text("Current rate: 100 USD = " + "%,.0f IQD".format(Locale.US, rate.toDoubleOrNull() ?: 0.0), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                        Text("Example: at 170,000 IQD, 50 USD automatically converts to 85,000 IQD.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+        Text("Set the market rate in the third tab. Conversions use that rate.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        when (converterTab) {
+            0 -> {
+                Field("Amount in USD", usd) { usd = it }
+                val baseRate = rate.toDoubleOrNull() ?: 0.0
+                val converted = (usd.toDoubleOrNull() ?: 0.0) * baseRate / 100.0
+                Text("IQD result: " + "%,.0f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text("Based on 100 USD = " + "%,.0f IQD".format(Locale.US, baseRate), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            }
+            1 -> {
+                Field("Amount in IQD", iqdAmount) { iqdAmount = it }
+                val baseRate = rate.toDoubleOrNull() ?: 0.0
+                val converted = if (baseRate > 0.0) (iqdAmount.toDoubleOrNull() ?: 0.0) * 100.0 / baseRate else 0.0
+                Text("USD result: " + "%.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            }
+            else -> {
+                Field("100 USD equals how many IQD?", rate) { rate = it }
+                Text("Current rate: 100 USD = " + "%,.0f IQD".format(Locale.US, rate.toDoubleOrNull() ?: 0.0), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
         }
     }
-}
-
-
-
-private fun navSymbol(route: String) = when (route) {
+}\n\nprivate fun navSymbol(route: String) = when (route) {
     "home" -> "⌂"
     "patients" -> "♙"
     "appointments" -> "▦"
@@ -1392,10 +1390,19 @@ private fun PatientPage(
             singleLine = true, label = { Text("Search name, patient code, or phone number") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") }
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Sort by:", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-            FilterChip(selected = sortMode == "name", onClick = { sortMode = "name" }, label = { Text("Name A–Z") })
-            FilterChip(selected = sortMode == "code", onClick = { sortMode = "code" }, label = { Text("Patient code") })
+        var sortMenuExpanded by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
+            Text("Sort patients:", color = Navy, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(10.dp))
+            Box {
+                OutlinedButton(onClick = { sortMenuExpanded = true }) {
+                    Text(if (sortMode == "name") "Name A–Z  ▾" else "Patient code  ▾")
+                }
+                DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                    DropdownMenuItem(text = { Text("Name A–Z") }, onClick = { sortMode = "name"; sortMenuExpanded = false })
+                    DropdownMenuItem(text = { Text("Patient code") }, onClick = { sortMode = "code"; sortMenuExpanded = false })
+                }
+            }
         }
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(listOf("All") + categories) { category ->
