@@ -1,4 +1,5 @@
 name: Build Integrated Dental Clinic Manager APK
+# Premium UI branch build validation
 
 on:
   push:
