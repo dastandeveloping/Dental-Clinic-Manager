@@ -1139,7 +1139,7 @@ private fun ClinicCalculatorPage() {
 
     fun press(key: String) {
         when (key) {
-            "AC" -> { expression = ""; result = "0"; evaluated = false; error = false }
+            "AC", "C" -> { expression = ""; result = "0"; evaluated = false; error = false }
             "⌫" -> {
                 if (evaluated || error) { expression = ""; result = "0"; evaluated = false; error = false }
                 else if (expression.isNotEmpty()) {
@@ -1147,6 +1147,13 @@ private fun ClinicCalculatorPage() {
                     if (expression.isBlank()) result = "0"
                     else runCatching { format(calculate(expression)) }.onSuccess { result = it }
                 }
+            }
+            "()" -> {
+                if (evaluated || error) { expression = ""; result = "0"; evaluated = false; error = false }
+                val opens = expression.count { it == '(' }
+                val closes = expression.count { it == ')' }
+                expression += if (expression.isNotEmpty() && expression.last().isDigit() && opens == closes) ")" else "("
+                runCatching { format(calculate(expression)) }.onSuccess { result = it }
             }
             "±" -> {
                 if (evaluated && result != "Error") expression = result
@@ -1194,75 +1201,63 @@ private fun ClinicCalculatorPage() {
         }
     }
 
-    val keys = listOf(
-        listOf("AC", "±", "%", "÷"),
+
+    val rows = listOf(
+        listOf("C", "()", "%", "−"),
         listOf("7", "8", "9", "×"),
-        listOf("4", "5", "6", "−"),
+        listOf("4", "5", "6", "÷"),
         listOf("1", "2", "3", "+"),
-        listOf("⌫", "0", ".", "=")
+        listOf("±", "0", ".", "=")
     )
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Calculator", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
-        Card(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF101820))
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(expression.ifBlank { " " }, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
-                    color = Color(0xFFB9C4CC), style = MaterialTheme.typography.titleLarge, maxLines = 2)
-                Text(result, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
-                    color = if (error) Color(0xFFFF8A80) else Color.White,
-                    style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Medium, maxLines = 1)
+    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().height(300.dp).padding(horizontal = 26.dp, vertical = 22.dp), contentAlignment = Alignment.BottomEnd) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(expression, color = Color(0xFF777777), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.End)
+                Text(result, color = if (error) Color.Red else Color(0xFF171717), style = MaterialTheme.typography.displayLarge,
+                    fontWeight = FontWeight.Normal, textAlign = TextAlign.End, maxLines = 1)
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            keys.forEach { rowKeys ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 34.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+            Text("◷", fontSize = 27.sp, color = Color(0xFF202124))
+            Text("▤", fontSize = 25.sp, color = Color(0xFF202124))
+            Text("√x", fontSize = 23.sp, color = Color(0xFF202124), fontWeight = FontWeight.Medium)
+        }
+        Divider(color = Color(0xFFE8E8E8), thickness = 1.dp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            rows.forEach { rowKeys ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     rowKeys.forEach { key ->
-                        val operator = key in setOf("÷", "×", "−", "+")
-                        val utility = key in setOf("AC", "±", "%", "⌫")
-                        val bg = when {
-                            key == "=" -> Color(0xFF2E8B78)
-                            operator -> Color(0xFFDCEBE7)
-                            utility -> Color(0xFFE5E9EC)
-                            else -> Color.White
-                        }
-                        val fg = when {
-                            key == "=" -> Color.White
-                            operator -> Color(0xFF176B5B)
-                            utility -> Color(0xFF24313A)
-                            else -> Navy
-                        }
-                        Surface(
-                            Modifier.weight(1f).height(66.dp).clickable { press(key) },
-                            shape = RoundedCornerShape(22.dp), color = bg, shadowElevation = 1.dp
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(key, color = fg, fontSize = if (key.length > 1) 20.sp else 25.sp, fontWeight = FontWeight.SemiBold)
+                        val op = key in setOf("−", "×", "÷", "+")
+                        val equals = key == "="
+                        val circle = op || equals
+                        Box(Modifier.weight(1f).height(78.dp), contentAlignment = Alignment.Center) {
+                            Surface(
+                                modifier = Modifier.size(if (circle) 68.dp else 66.dp).clickable { press(key) },
+                                shape = if (circle) CircleShape else RoundedCornerShape(50),
+                                color = when { equals -> Color(0xFF3296C8); op -> Color(0xFFF0444D); else -> Color.Transparent },
+                                shadowElevation = if (circle) 1.dp else 0.dp
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(key, color = if (circle) Color.White else Color(0xFF171717),
+                                        fontSize = if (key == "()" || key == "±") 22.sp else 27.sp)
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        OutlinedButton(onClick = { showConverter = !showConverter }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (showConverter) "Hide currency converter" else "Open currency converter")
+        OutlinedButton(onClick = { showConverter = !showConverter }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp), shape = RoundedCornerShape(12.dp)) {
+            Text(if (showConverter) "Hide currency converter" else "Currency converter")
         }
         if (showConverter) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Manual USD → IQD converter", color = Navy, fontWeight = FontWeight.Bold)
-                    Text("Enter the exchange rate yourself. No live rate is assumed.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                    Field("Amount in USD", usd) { usd = it }
-                    Field("IQD for 1 USD", rate) { rate = it }
-                    val converted = (usd.toDoubleOrNull() ?: 0.0) * (rate.toDoubleOrNull() ?: 0.0)
-                    Text("IQD result: " + "%,.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                }
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Manual USD → IQD converter", color = Navy, fontWeight = FontWeight.Bold)
+                Text("Enter the exchange rate yourself. No live rate is assumed.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Field("Amount in USD", usd) { usd = it }
+                Field("IQD for 1 USD", rate) { rate = it }
+                val converted = (usd.toDoubleOrNull() ?: 0.0) * (rate.toDoubleOrNull() ?: 0.0)
+                Text("IQD result: " + "%,.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
         }
     }
