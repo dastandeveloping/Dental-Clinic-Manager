@@ -1080,6 +1080,8 @@ private fun ClinicCalculatorPage() {
     var usd by remember { mutableStateOf("") }
     var rate by remember { mutableStateOf("") }
     var showConverter by remember { mutableStateOf(false) }
+    var converterTab by remember { mutableIntStateOf(0) }
+    var iqdAmount by remember { mutableStateOf("") }
 
     fun format(value: Double): String =
         if (!value.isFinite()) "Error"
@@ -1262,13 +1264,34 @@ private fun ClinicCalculatorPage() {
             Text(if (showConverter) "Hide currency converter" else "Currency converter")
         }
         if (showConverter) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Manual USD → IQD converter", color = Navy, fontWeight = FontWeight.Bold)
-                Text("Enter the exchange rate yourself. No live rate is assumed.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                Field("Amount in USD", usd) { usd = it }
-                Field("IQD for 1 USD", rate) { rate = it }
-                val converted = (usd.toDoubleOrNull() ?: 0.0) * (rate.toDoubleOrNull() ?: 0.0)
-                Text("IQD result: " + "%,.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Currency converter", color = Navy, fontWeight = FontWeight.Bold)
+                TabRow(selectedTabIndex = converterTab) {
+                    listOf("USD → IQD", "IQD → USD", "100 USD rate").forEachIndexed { index, label ->
+                        Tab(selected = converterTab == index, onClick = { converterTab = index }, text = { Text(label, maxLines = 1) })
+                    }
+                }
+                Text("Set the market rate in the third tab. Conversions use that rate.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                when (converterTab) {
+                    0 -> {
+                        Field("Amount in USD", usd) { usd = it }
+                        val baseRate = (rate.toDoubleOrNull() ?: 0.0)
+                        val converted = (usd.toDoubleOrNull() ?: 0.0) * baseRate / 100.0
+                        Text("IQD result: " + "%,.0f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text("Based on 100 USD = " + "%,.0f IQD".format(Locale.US, baseRate), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    }
+                    1 -> {
+                        Field("Amount in IQD", iqdAmount) { iqdAmount = it }
+                        val baseRate = (rate.toDoubleOrNull() ?: 0.0)
+                        val converted = if (baseRate > 0.0) (iqdAmount.toDoubleOrNull() ?: 0.0) * 100.0 / baseRate else 0.0
+                        Text("USD result: " + "%.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                    }
+                    else -> {
+                        Field("100 USD equals how many IQD?", rate) { rate = it }
+                        Text("Current rate: 100 USD = " + "%,.0f IQD".format(Locale.US, rate.toDoubleOrNull() ?: 0.0), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text("Example: at 170,000 IQD, 50 USD automatically converts to 85,000 IQD.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         }
     }
