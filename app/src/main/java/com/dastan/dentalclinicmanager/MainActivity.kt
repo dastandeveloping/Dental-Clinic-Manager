@@ -1366,7 +1366,7 @@ private fun Dashboard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("WELCOME BACK", color = MaterialTheme.colorScheme.secondary,
+                Text("Welcome back", color = MaterialTheme.colorScheme.secondary,
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 Text(strings("home"), style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
