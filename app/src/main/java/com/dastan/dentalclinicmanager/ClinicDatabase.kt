@@ -304,7 +304,7 @@ interface ClinicDao {
 
 @Database(
     entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -372,59 +372,228 @@ abstract class ClinicDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Installs the patient activity triggers.
+         *
+         * The patient profile trigger deliberately watches profile columns only.
+         * Its own lastModified update therefore does not satisfy its WHEN clause,
+         * preventing recursive updates of the patients table.
+         */
+        private fun installPatientActivityTriggers(db: SupportSQLiteDatabase) {
+            val triggerNames = listOf(
+                "trg_patient_profile_modified",
+                "trg_appointment_insert", "trg_appointment_update", "trg_appointment_delete",
+                "trg_invoice_insert", "trg_invoice_update", "trg_invoice_delete",
+                "trg_payment_insert", "trg_payment_update", "trg_payment_delete",
+                "trg_lineitem_insert", "trg_lineitem_update", "trg_lineitem_delete",
+                "trg_currency_discount_insert", "trg_currency_discount_update", "trg_currency_discount_delete",
+                "trg_treatment_insert", "trg_treatment_update", "trg_treatment_delete",
+                "trg_attachment_insert", "trg_attachment_update", "trg_attachment_delete",
+                "trg_odontogram_insert", "trg_odontogram_update", "trg_odontogram_delete"
+            )
+            triggerNames.forEach { db.execSQL("DROP TRIGGER IF EXISTS $it") }
+
+            val timestamp = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
+
+            db.execSQL("""
+                CREATE TRIGGER trg_patient_profile_modified
+                AFTER UPDATE ON patients
+                WHEN OLD.code IS NOT NEW.code
+                  OR OLD.name IS NOT NEW.name
+                  OR OLD.phone IS NOT NEW.phone
+                  OR OLD.age IS NOT NEW.age
+                  OR OLD.dateOfBirth IS NOT NEW.dateOfBirth
+                  OR OLD.gender IS NOT NEW.gender
+                  OR OLD.preferredLanguage IS NOT NEW.preferredLanguage
+                  OR OLD.phone2 IS NOT NEW.phone2
+                  OR OLD.specialty IS NOT NEW.specialty
+                  OR OLD.medicalHistory IS NOT NEW.medicalHistory
+                  OR OLD.notes IS NOT NEW.notes
+                  OR OLD.archived IS NOT NEW.archived
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE id = NEW.id;
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_appointment_insert AFTER INSERT ON appointments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = NEW.patientCode;
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_appointment_update AFTER UPDATE ON appointments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code IN (OLD.patientCode, NEW.patientCode);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_appointment_delete AFTER DELETE ON appointments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = OLD.patientCode;
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_invoice_insert AFTER INSERT ON invoices
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = NEW.patientCode;
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_invoice_update AFTER UPDATE ON invoices
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code IN (OLD.patientCode, NEW.patientCode);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_invoice_delete AFTER DELETE ON invoices
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = OLD.patientCode;
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_payment_insert AFTER INSERT ON payments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_payment_update AFTER UPDATE ON payments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code IN (SELECT patientCode FROM invoices WHERE id IN (OLD.invoiceId, NEW.invoiceId));
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_payment_delete AFTER DELETE ON payments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = OLD.invoiceId);
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_lineitem_insert AFTER INSERT ON invoice_line_items
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_lineitem_update AFTER UPDATE ON invoice_line_items
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code IN (SELECT patientCode FROM invoices WHERE id IN (OLD.invoiceId, NEW.invoiceId));
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_lineitem_delete AFTER DELETE ON invoice_line_items
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = OLD.invoiceId);
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_currency_discount_insert AFTER INSERT ON invoice_currency_discounts
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_currency_discount_update AFTER UPDATE ON invoice_currency_discounts
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code IN (SELECT patientCode FROM invoices WHERE id IN (OLD.invoiceId, NEW.invoiceId));
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_currency_discount_delete AFTER DELETE ON invoice_currency_discounts
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code = (SELECT patientCode FROM invoices WHERE id = OLD.invoiceId);
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_treatment_insert AFTER INSERT ON treatments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE name = NEW.patientName;
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_treatment_update AFTER UPDATE ON treatments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE name IN (OLD.patientName, NEW.patientName);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_treatment_delete AFTER DELETE ON treatments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE name = OLD.patientName;
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_attachment_insert AFTER INSERT ON patient_attachments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = NEW.patientCode;
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_attachment_update AFTER UPDATE ON patient_attachments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code IN (OLD.patientCode, NEW.patientCode);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_attachment_delete AFTER DELETE ON patient_attachments
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = OLD.patientCode;
+                END
+            """.trimIndent())
+
+            db.execSQL("""
+                CREATE TRIGGER trg_odontogram_insert AFTER INSERT ON odontogram_entries
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = NEW.patientCode;
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_odontogram_update AFTER UPDATE ON odontogram_entries
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp
+                    WHERE code IN (OLD.patientCode, NEW.patientCode);
+                END
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TRIGGER trg_odontogram_delete AFTER DELETE ON odontogram_entries
+                BEGIN
+                    UPDATE patients SET lastModified = $timestamp WHERE code = OLD.patientCode;
+                END
+            """.trimIndent())
+        }
+
         private val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE patients ADD COLUMN lastModified INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000")
-                // Keep the timestamp current for every patient-linked clinical or financial change.
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_patient_profile_modified AFTER UPDATE ON patients
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE id = NEW.id; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_appointment_insert AFTER INSERT ON appointments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_appointment_update AFTER UPDATE ON appointments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_appointment_delete AFTER DELETE ON appointments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_invoice_insert AFTER INSERT ON invoices
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_invoice_update AFTER UPDATE ON invoices
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_invoice_delete AFTER DELETE ON invoices
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_payment_insert AFTER INSERT ON payments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
-                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_payment_update AFTER UPDATE ON payments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
-                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_payment_delete AFTER DELETE ON payments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
-                    WHERE code = (SELECT patientCode FROM invoices WHERE id = OLD.invoiceId); END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_lineitem_insert AFTER INSERT ON invoice_line_items
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
-                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_lineitem_update AFTER UPDATE ON invoice_line_items
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
-                    WHERE code = (SELECT patientCode FROM invoices WHERE id = NEW.invoiceId); END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_lineitem_delete AFTER DELETE ON invoice_line_items
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000
-                    WHERE code = (SELECT patientCode FROM invoices WHERE id = OLD.invoiceId); END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_treatment_insert AFTER INSERT ON treatments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE name = NEW.patientName; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_treatment_update AFTER UPDATE ON treatments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE name = NEW.patientName; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_treatment_delete AFTER DELETE ON treatments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE name = OLD.patientName; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_attachment_insert AFTER INSERT ON patient_attachments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_attachment_delete AFTER DELETE ON patient_attachments
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_odontogram_insert AFTER INSERT ON odontogram_entries
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_odontogram_update AFTER UPDATE ON odontogram_entries
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = NEW.patientCode; END""")
-                db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_odontogram_delete AFTER DELETE ON odontogram_entries
-                    BEGIN UPDATE patients SET lastModified = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE code = OLD.patientCode; END""")
+                installPatientActivityTriggers(db)
+            }
+        }
+
+        // Repairs the recursive version-11 trigger on existing installations.
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                installPatientActivityTriggers(db)
             }
         }
 
@@ -436,7 +605,12 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinic_manager.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).addCallback(object : RoomDatabase.Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        super.onCreate(db)
+                        installPatientActivityTriggers(db)
+                    }
+                }).build().also { INSTANCE = it }
             }
     }
 }
