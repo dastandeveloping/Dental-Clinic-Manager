@@ -1503,7 +1503,7 @@ private fun PatientPage(
             OutlinedButton(onClick = { sortMenuExpanded = true }) {
                 Text("Sort")
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                Text("▾")
             }
             DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                 DropdownMenuItem(text = { Text("A to Z") }, onClick = { sortMode = "name_asc"; sortMenuExpanded = false })
