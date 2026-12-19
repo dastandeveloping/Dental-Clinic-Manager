@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -93,6 +96,10 @@ private fun ClinicApp() {
     var showTreatmentDialog by remember { mutableStateOf(false) }
     var showInvoiceDialog by remember { mutableStateOf(false) }
     var paymentInvoice by remember { mutableStateOf<Invoice?>(null) }
+    var showInvoiceServiceDialog by remember { mutableStateOf(false) }
+    var editingInvoiceService by remember { mutableStateOf<InvoiceService?>(null) }
+    var invoicePdfTarget by remember { mutableStateOf<Invoice?>(null) }
+    var invoicePdfStatus by remember { mutableStateOf<String?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
     var selectedPatient by remember { mutableStateOf<Patient?>(null) }
     var importPreview by remember { mutableStateOf<List<Patient>?>(null) }
@@ -220,6 +227,9 @@ private fun ClinicApp() {
     val appointments by dao.appointments().collectAsState(initial = emptyList())
     val payments by dao.payments().collectAsState(initial = emptyList())
     val invoices by dao.invoices().collectAsState(initial = emptyList())
+    val invoiceServices by dao.invoiceServices().collectAsState(initial = emptyList())
+    val invoiceLineItems by dao.allInvoiceLineItems().collectAsState(initial = emptyList())
+    val invoiceDiscounts by dao.allInvoiceCurrencyDiscounts().collectAsState(initial = emptyList())
     val treatments by dao.treatments().collectAsState(initial = emptyList())
     val patientAttachments by dao.attachments().collectAsState(initial = emptyList())
     val mediaToExport = patientAttachments.filter {
@@ -228,6 +238,34 @@ private fun ClinicApp() {
     var mediaExportStatus by remember { mutableStateOf<String?>(null) }
     var mediaExportBusy by remember { mutableStateOf(false) }
     var lastMediaExportUri by remember { mutableStateOf<Uri?>(null) }
+    val invoicePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { destination: Uri? ->
+        val invoice = invoicePdfTarget
+        if (destination != null && invoice != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        saveInvoicePdf(
+                            context = context,
+                            destination = destination,
+                            invoice = invoice,
+                            items = invoiceLineItems.filter { it.invoiceId == invoice.id },
+                            discounts = invoiceDiscounts.filter { it.invoiceId == invoice.id },
+                            payments = payments.filter { it.invoiceId == invoice.id }
+                        )
+                    }
+                }
+                result.onSuccess {
+                    invoicePdfStatus = "Invoice PDF saved. Open it from the selected folder to print or share."
+                }.onFailure {
+                    invoicePdfStatus = "PDF export failed: ${it.localizedMessage ?: "Unknown error"}"
+                }
+            }
+        }
+        invoicePdfTarget = null
+    }
+
     val mediaExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { destination: Uri? ->
@@ -282,6 +320,7 @@ private fun ClinicApp() {
             showEditPatientDialog -> showEditPatientDialog = false
             showAppointmentDialog -> showAppointmentDialog = false
             showInvoiceDialog -> showInvoiceDialog = false
+            showInvoiceServiceDialog -> showInvoiceServiceDialog = false
             paymentInvoice != null -> paymentInvoice = null
             screen != "home" -> screen = "home"
             else -> showExitDialog = true
@@ -386,6 +425,8 @@ private fun ClinicApp() {
                                 patient = patient,
                                 appointments = appointments.filter { it.patientCode == patient.code },
                                 invoices = invoices.filter { it.patientCode == patient.code },
+                                invoiceLineItems = invoiceLineItems,
+                                invoiceDiscounts = invoiceDiscounts,
                                 payments = payments.filter { payment ->
                                     payment.invoiceId?.let { invoiceId -> invoices.any { it.id == invoiceId && it.patientCode == patient.code } } == true ||
                                         (payment.invoiceId == null && payment.patientName == patient.name)
@@ -396,6 +437,11 @@ private fun ClinicApp() {
                                 onEditPatient = { showEditPatientDialog = true },
                                 onCreateInvoice = { showInvoiceDialog = true },
                                 onRecordInvoicePayment = { paymentInvoice = it },
+                                onToggleInvoiceLock = { item -> scope.launch { dao.setInvoiceLocked(item.id, !item.locked) } },
+                                onExportInvoicePdf = { item ->
+                                    invoicePdfTarget = item
+                                    invoicePdfLauncher.launch("${item.invoiceNumber}.pdf")
+                                },
                                 onOpenOdontogram = { screen = "odontogram" },
                                 onAddAttachment = { attachmentPicker.launch(arrayOf("image/*", "application/pdf", "*/*")) },
                                 onAddFromGallery = { galleryAlbumPicker.launch(
@@ -444,8 +490,17 @@ private fun ClinicApp() {
                         )
                         "more" -> MorePage(
                             onPayments = { screen = "payments" },
-                            onMediaExport = { screen = "media" }
+                            onMediaExport = { screen = "media" },
+                            onServicePrices = { screen = "servicePrices" },
+                            onCalculator = { screen = "calculator" }
                         )
+                        "servicePrices" -> InvoiceServicePage(
+                            services = invoiceServices,
+                            onAdd = { editingInvoiceService = null; showInvoiceServiceDialog = true },
+                            onEdit = { editingInvoiceService = it; showInvoiceServiceDialog = true },
+                            onArchive = { service -> scope.launch { dao.archiveInvoiceService(service.id) } }
+                        )
+                        "calculator" -> ClinicCalculatorPage()
                         "payments" -> PaymentPage(strings, payments)
                         "media" -> PatientMediaExportPage(
                             attachments = mediaToExport,
@@ -606,26 +661,118 @@ private fun ClinicApp() {
 
 
     if (showInvoiceDialog) {
-        InvoiceDialog(strings, patients, initialPatientCode = selectedPatient?.code, onDismiss = { showInvoiceDialog = false }) { patient, service, amount, currency, date, note ->
+        InvoiceDialog(
+            s = strings,
+            patients = patients,
+            services = invoiceServices,
+            initialPatientCode = selectedPatient?.code,
+            onDismiss = { showInvoiceDialog = false }
+        ) { patient, draftLines, date, note, invoiceDiscountPercent ->
             scope.launch {
-                val nextNumber = "INV-${System.currentTimeMillis()}"
-                dao.addInvoice(Invoice(invoiceNumber = nextNumber, patientName = patient.name, patientCode = patient.code,
-                    serviceDescription = service, totalAmount = amount, currency = currency, date = date, note = note))
+                runCatching {
+                    val normalizedLines = draftLines.map { item ->
+                        InvoiceLineItem(
+                            invoiceId = 0,
+                            serviceName = item.serviceName.trim(),
+                            serviceDate = item.serviceDate,
+                            toothReference = item.toothReference.trim(),
+                            status = item.status.trim().ifBlank { "Planned" },
+                            price = item.price.trim(),
+                            currency = item.currency.trim().uppercase(),
+                            discountType = item.discountType,
+                            discountValue = item.discountValue.trim().ifBlank { "0" }
+                        )
+                    }
+                    val firstCurrency = normalizedLines.first().currency
+                    val firstCurrencyTotal = normalizedLines.filter { it.currency == firstCurrency }
+                        .sumOf { invoiceLineNet(it) }
+                    val netLegacyTotal = (firstCurrencyTotal * (1.0 - invoiceDiscountPercent / 100.0)).coerceAtLeast(0.0)
+                    val nextNumber = "INV-${System.currentTimeMillis()}"
+                    val currencyDiscounts = normalizedLines.map { it.currency }.distinct().mapNotNull { currency ->
+                        if (invoiceDiscountPercent <= 0.0) null else InvoiceCurrencyDiscount(
+                            invoiceId = 0,
+                            currency = currency,
+                            discountType = "PERCENT",
+                            discountValue = invoiceDiscountPercent.toString()
+                        )
+                    }
+                    dao.createInvoiceWithLineItems(
+                        invoice = Invoice(
+                            invoiceNumber = nextNumber,
+                            patientName = patient.name,
+                            patientCode = patient.code,
+                            serviceDescription = normalizedLines.joinToString(", ") { it.serviceName },
+                            totalAmount = "%.2f".format(Locale.US, netLegacyTotal),
+                            currency = firstCurrency,
+                            date = date,
+                            note = note
+                        ),
+                        items = normalizedLines,
+                        discounts = currencyDiscounts
+                    )
+                }.onFailure { error ->
+                    invoicePdfStatus = "Invoice could not be saved: ${error.localizedMessage ?: "Database error"}"
+                }
             }
             showInvoiceDialog = false
         }
     }
 
-    paymentInvoice?.let { invoice ->
-        val paidForInvoice = payments.filter { it.invoiceId == invoice.id }.sumOf { it.amount.toDoubleOrNull() ?: 0.0 }
-        val outstanding = ((invoice.totalAmount.toDoubleOrNull() ?: 0.0) - paidForInvoice).coerceAtLeast(0.0)
-        InvoicePaymentDialog(invoice = invoice, outstanding = outstanding, onDismiss = { paymentInvoice = null }) { amount, date, note ->
+    if (showInvoiceServiceDialog) {
+        InvoiceServiceDialog(
+            initial = editingInvoiceService,
+            onDismiss = { showInvoiceServiceDialog = false; editingInvoiceService = null }
+        ) { name, price, currency ->
             scope.launch {
-                dao.addPayment(Payment(patientName = invoice.patientName, amount = amount, currency = invoice.currency,
-                    date = date, note = note, invoiceId = invoice.id, receiptNumber = "R-${System.currentTimeMillis()}"))
+                val editing = editingInvoiceService
+                if (editing == null) dao.addInvoiceService(InvoiceService(name = name, standardPrice = price, currency = currency))
+                else dao.updateInvoiceService(editing.copy(name = name, standardPrice = price, currency = currency))
+            }
+            showInvoiceServiceDialog = false
+            editingInvoiceService = null
+        }
+    }
+
+    paymentInvoice?.let { invoice ->
+        val totals = invoiceTotalsByCurrency(
+            invoice.id,
+            invoiceLineItems,
+            invoiceDiscounts
+        )
+        val balances = invoiceBalancesByCurrency(
+            invoice.id,
+            totals,
+            payments
+        )
+        InvoicePaymentDialog(
+            invoice = invoice,
+            balances = balances,
+            onDismiss = { paymentInvoice = null }
+        ) { amount, currency, date, note ->
+            scope.launch {
+                dao.addPayment(
+                    Payment(
+                        patientName = invoice.patientName,
+                        amount = amount,
+                        currency = currency,
+                        date = date,
+                        note = note,
+                        invoiceId = invoice.id,
+                        receiptNumber = "R-${System.currentTimeMillis()}"
+                    )
+                )
             }
             paymentInvoice = null
         }
+    }
+
+    invoicePdfStatus?.let { message ->
+        AlertDialog(
+            onDismissRequest = { invoicePdfStatus = null },
+            title = { Text("Invoice") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { invoicePdfStatus = null }) { Text("OK") } }
+        )
     }
 
     if (showTreatmentDialog) {
@@ -760,17 +907,197 @@ private fun collectPatientFolderDocuments(
 }
 
 @Composable
+private fun saveInvoicePdf(
+    context: android.content.Context,
+    destination: Uri,
+    invoice: Invoice,
+    items: List<InvoiceLineItem>,
+    discounts: List<InvoiceCurrencyDiscount>,
+    payments: List<Payment>
+) {
+    val document = PdfDocument()
+    val pageWidth = 595
+    val pageHeight = 842
+    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+    var page = document.startPage(pageInfo)
+    var canvas = page.canvas
+    var y = 48f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        textSize = 11f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+    }
+    fun writeLine(value: String, bold: Boolean = false) {
+        if (y > 790f) {
+            document.finishPage(page)
+            page = document.startPage(pageInfo)
+            canvas = page.canvas
+            y = 48f
+        }
+        paint.typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+        val maxChars = 88
+        value.chunked(maxChars).forEach { part ->
+            if (y > 790f) {
+                document.finishPage(page)
+                page = document.startPage(pageInfo)
+                canvas = page.canvas
+                y = 48f
+            }
+            canvas.drawText(part, 40f, y, paint)
+            y += 19f
+        }
+    }
+    try {
+        writeLine("DENTAL CLINIC - INVOICE", true)
+        writeLine("Invoice: ${invoice.invoiceNumber}", true)
+        writeLine("Patient: ${invoice.patientName} (${invoice.patientCode})")
+        writeLine("Invoice date: ${invoice.date}")
+        writeLine("")
+        writeLine("SERVICE DETAILS", true)
+        items.forEach { item ->
+            val tooth = item.toothReference.ifBlank { "—" }
+            writeLine("${item.serviceName} | ${item.serviceDate} | Tooth: $tooth | ${item.status}")
+            writeLine("Price: ${item.price} ${item.currency} | Discount: ${item.discountValue} ${item.discountType}")
+        }
+        writeLine("")
+        writeLine("TOTALS BY CURRENCY", true)
+        val totals = invoiceTotalsByCurrency(invoice.id, items, discounts)
+        totals.forEach { (currency, total) ->
+            val paid = payments.filter { it.currency.equals(currency, true) }.sumOf { it.amount.toDoubleOrNull() ?: 0.0 }
+            writeLine("Total: ${"%.2f".format(Locale.US, total)} $currency")
+            writeLine("Paid: ${"%.2f".format(Locale.US, paid)} $currency")
+            writeLine("Balance: ${"%.2f".format(Locale.US, (total - paid).coerceAtLeast(0.0))} $currency")
+        }
+        writeLine("")
+        writeLine("PAYMENT RECEIPTS", true)
+        if (payments.isEmpty()) writeLine("No payments recorded.")
+        payments.sortedBy { it.date }.forEach { payment ->
+            writeLine("${payment.receiptNumber} | ${payment.date} | ${payment.amount} ${payment.currency} | ${payment.note}")
+        }
+        if (invoice.note.isNotBlank()) {
+            writeLine("")
+            writeLine("Notes: ${invoice.note}")
+        }
+        document.finishPage(page)
+        val output = context.contentResolver.openOutputStream(destination, "w")
+            ?: error("Cannot open the selected PDF destination")
+        output.use { document.writeTo(it) }
+    } finally {
+        runCatching { document.close() }
+    }
+}
+
+@Composable
 private fun MorePage(
     onPayments: () -> Unit,
-    onMediaExport: () -> Unit
+    onMediaExport: () -> Unit,
+    onServicePrices: () -> Unit,
+    onCalculator: () -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("More", style = MaterialTheme.typography.headlineMedium, color = Navy, fontWeight = FontWeight.Bold)
         Text("Clinic tools and management", color = Color.Gray)
-        ActionCard("Payments", onPayments)
+        ActionCard("Payments · read only", onPayments)
+        ActionCard("Service price list", onServicePrices)
+        ActionCard("Calculator and exchange", onCalculator)
         ActionCard("Patient Media Export", onMediaExport)
     }
 }
+
+@Composable
+private fun InvoiceServicePage(
+    services: List<InvoiceService>,
+    onAdd: () -> Unit,
+    onEdit: (InvoiceService) -> Unit,
+    onArchive: (InvoiceService) -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text("Service price list", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+        Text("Prices are selectable while creating an invoice. Existing invoice prices remain unchanged.")
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("＋ Add service") }
+        if (services.isEmpty()) EmptyMessage("No active services yet. Add your first service.")
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(services, key = { it.id }) { service ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(service.name, color = Navy, fontWeight = FontWeight.Bold)
+                        Text("${service.standardPrice} ${service.currency}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onEdit(service) }) { Text("Edit") }
+                            TextButton(onClick = { onArchive(service) }) { Text("Archive", color = Color(0xFFB3261E)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InvoiceServiceDialog(
+    initial: InvoiceService?,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var price by remember(initial?.id) { mutableStateOf(initial?.standardPrice.orEmpty()) }
+    var currency by remember(initial?.id) { mutableStateOf(initial?.currency ?: "IQD") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Add service" else "Edit service") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Field("Service name", name) { name = it }
+                Field("Standard price", price) { price = it }
+                Field("Currency (e.g. IQD, USD)", currency) { currency = it.uppercase() }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && (price.toDoubleOrNull() ?: 0.0) > 0 && currency.isNotBlank(),
+                onClick = { onSave(name.trim(), price.trim(), currency.trim().uppercase()) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun ClinicCalculatorPage() {
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    var operation by remember { mutableStateOf("+") }
+    val a = first.toDoubleOrNull()
+    val b = second.toDoubleOrNull()
+    val answer = if (a == null || b == null) null else when (operation) {
+        "+" -> a + b
+        "−" -> a - b
+        "×" -> a * b
+        "÷" -> if (b == 0.0) null else a / b
+        else -> null
+    }
+    var usd by remember { mutableStateOf("") }
+    var rate by remember { mutableStateOf("") }
+    val iqd = (usd.toDoubleOrNull() ?: 0.0) * (rate.toDoubleOrNull() ?: 0.0)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Calculator and exchange", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+        Text("Basic calculator", color = Navy, fontWeight = FontWeight.Bold)
+        Field("First number", first) { first = it }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("+", "−", "×", "÷").forEach { symbol ->
+                FilterChip(selected = operation == symbol, onClick = { operation = symbol }, label = { Text(symbol) })
+            }
+        }
+        Field("Second number", second) { second = it }
+        Text("Result: ${answer?.let { "%.4f".format(Locale.US, it) } ?: "—"}", fontWeight = FontWeight.Bold, color = Teal)
+        Divider()
+        Text("Manual currency converter", color = Navy, fontWeight = FontWeight.Bold)
+        Text("Enter the exchange rate yourself. No live rate is assumed.")
+        Field("Amount in USD", usd) { usd = it }
+        Field("IQD for 1 USD", rate) { rate = it }
+        Text("IQD result: ${"%.2f".format(Locale.US, iqd)}", fontWeight = FontWeight.Bold, color = Teal)
+    }
+}
+
+
 
 private fun navSymbol(route: String) = when (route) {
     "home" -> "⌂"
@@ -913,6 +1240,8 @@ private fun PatientProfilePage(
     patient: Patient,
     appointments: List<Appointment>,
     invoices: List<Invoice>,
+    invoiceLineItems: List<InvoiceLineItem>,
+    invoiceDiscounts: List<InvoiceCurrencyDiscount>,
     payments: List<Payment>,
     treatments: List<Treatment>,
     attachments: List<PatientAttachment>,
@@ -920,6 +1249,8 @@ private fun PatientProfilePage(
     onEditPatient: () -> Unit,
     onCreateInvoice: () -> Unit,
     onRecordInvoicePayment: (Invoice) -> Unit,
+    onToggleInvoiceLock: (Invoice) -> Unit,
+    onExportInvoicePdf: (Invoice) -> Unit,
     onOpenOdontogram: () -> Unit,
     onAddAttachment: () -> Unit,
     onAddFromGallery: () -> Unit,
@@ -994,19 +1325,56 @@ private fun PatientProfilePage(
             if (invoices.isEmpty()) Text("No invoices for this patient yet.")
             invoices.sortedByDescending { it.id }.forEach { invoice ->
                 val invoicePayments = payments.filter { it.invoiceId == invoice.id }
-                val paid = invoicePayments.sumOf { it.amount.toDoubleOrNull() ?: 0.0 }
-                val total = invoice.totalAmount.toDoubleOrNull() ?: 0.0
-                val remaining = (total - paid).coerceAtLeast(0.0)
+                val invoiceItems = invoiceLineItems.filter { it.invoiceId == invoice.id }
+                val totals = invoiceTotalsByCurrency(invoice.id, invoiceLineItems, invoiceDiscounts)
+                val balances = invoiceBalancesByCurrency(invoice.id, totals, payments)
+                var confirmUnlock by remember(invoice.id) { mutableStateOf(false) }
                 Card(colors = CardDefaults.cardColors(containerColor = Ivory), shape = RoundedCornerShape(12.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(invoice.invoiceNumber, color = Navy, fontWeight = FontWeight.Bold)
-                        Text("${invoice.date} • ${invoice.serviceDescription}")
-                        Text("Total: ${invoice.totalAmount} ${invoice.currency}")
-                        Text("Paid: ${"%.2f".format(Locale.US, paid)} ${invoice.currency}")
-                        Text("Remaining: ${"%.2f".format(Locale.US, remaining)} ${invoice.currency}", color = if (remaining <= 0.000001) Color(0xFF167447) else Color(0xFFB3261E), fontWeight = FontWeight.Bold)
-                        Text(if (remaining <= 0.000001) "PAID" else "UNPAID", color = if (remaining <= 0.000001) Color(0xFF167447) else Color(0xFFB3261E), fontWeight = FontWeight.Bold)
-                        if (remaining > 0.000001) Button(onClick = { onRecordInvoicePayment(invoice) }) { Text("Record payment / issue receipt") }
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(invoice.invoiceNumber, color = Navy, fontWeight = FontWeight.Bold)
+                            Text(if (invoice.locked) "LOCKED" else "OPEN", color = if (invoice.locked) Color(0xFFB3261E) else Sage, fontWeight = FontWeight.Bold)
+                        }
+                        Text("${invoice.date} • ${invoiceItems.size} service(s)")
+                        invoiceItems.forEach { line ->
+                            val lineValue = invoiceLineNet(line)
+                            Text("• ${line.serviceName}  |  ${line.serviceDate}  |  ${line.price} ${line.currency}", fontWeight = FontWeight.SemiBold)
+                            val discountText = if (line.discountType == "NONE") "" else " · discount ${line.discountValue}${if (line.discountType == "PERCENT") "%" else " ${line.currency}"}"
+                            Text("  Tooth: ${line.toothReference.ifBlank { "—" }} · ${line.status} · Net ${"%.2f".format(Locale.US, lineValue)} ${line.currency}$discountText", style = MaterialTheme.typography.bodySmall)
+                        }
+                        totals.forEach { (currency, total) ->
+                            val paid = invoicePayments.filter { it.currency.equals(currency, true) }.sumOf { it.amount.toDoubleOrNull() ?: 0.0 }
+                            val remaining = (total - paid).coerceAtLeast(0.0)
+                            Text("Total: ${"%.2f".format(Locale.US, total)} ${currency}")
+                            Text("Paid: ${"%.2f".format(Locale.US, paid)} ${currency}")
+                            Text("Remaining: ${"%.2f".format(Locale.US, remaining)} ${currency}", color = if (remaining <= 0.000001) Color(0xFF167447) else Color(0xFFB3261E), fontWeight = FontWeight.Bold)
+                            Text(if (remaining <= 0.000001) "PAID" else "UNPAID", color = if (remaining <= 0.000001) Color(0xFF167447) else Color(0xFFB3261E), fontWeight = FontWeight.Bold)
+                        }
+                        if (invoice.note.isNotBlank()) Text(invoice.note)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { onExportInvoicePdf(invoice) }, modifier = Modifier.weight(1f)) { Text("Save / Print PDF") }
+                            OutlinedButton(onClick = {
+                                if (invoice.locked && invoicePayments.isNotEmpty()) confirmUnlock = true
+                                else onToggleInvoiceLock(invoice)
+                            }, modifier = Modifier.weight(1f)) { Text(if (invoice.locked) "Unlock" else "Lock") }
+                        }
+                        val dueCurrencies = balances.filterValues { it > 0.000001 }
+                        if (dueCurrencies.isNotEmpty()) Button(onClick = { onRecordInvoicePayment(invoice) }, modifier = Modifier.fillMaxWidth()) { Text("Record installment / receipt") }
+                        invoicePayments.sortedByDescending { it.date }.forEach { payment ->
+                            Text("Receipt ${payment.receiptNumber}: ${payment.amount} ${payment.currency} · ${payment.date}", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
+                }
+                if (confirmUnlock) {
+                    AlertDialog(
+                        onDismissRequest = { confirmUnlock = false },
+                        title = { Text("Unlock invoice?") },
+                        text = { Text("This invoice already has recorded payments. Unlocking does not delete payment history, but changes to the invoice can affect its outstanding balance. Continue only after reviewing its receipts.") },
+                        confirmButton = {
+                            TextButton(onClick = { confirmUnlock = false; onToggleInvoiceLock(invoice) }) { Text("Unlock invoice") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmUnlock = false }) { Text("Keep locked") } }
+                    )
                 }
             }
         } }
@@ -1850,74 +2218,236 @@ private fun InvoicePage(
     }
 }
 
+private data class InvoiceDraftLine(
+    val serviceName: String = "",
+    val serviceDate: String,
+    val toothReference: String = "",
+    val status: String = "Planned",
+    val price: String = "",
+    val currency: String = "IQD",
+    val discountType: String = "NONE",
+    val discountValue: String = "0"
+)
+
+private fun invoiceLineNet(item: InvoiceLineItem): Double {
+    val base = (item.price.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+    val discount = (item.discountValue.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+    val amount = when (item.discountType.uppercase()) {
+        "PERCENT" -> base * (1.0 - discount.coerceAtMost(100.0) / 100.0)
+        "FIXED" -> base - discount
+        else -> base
+    }
+    return amount.coerceAtLeast(0.0)
+}
+
+private fun invoiceTotalsByCurrency(
+    invoiceId: Int,
+    items: List<InvoiceLineItem>,
+    discounts: List<InvoiceCurrencyDiscount>
+): Map<String, Double> {
+    val result = mutableMapOf<String, Double>()
+    items.filter { it.invoiceId == invoiceId }.groupBy { it.currency.uppercase() }.forEach { (currency, rows) ->
+        val subtotal = rows.sumOf { invoiceLineNet(it) }
+        val discount = discounts.firstOrNull { it.invoiceId == invoiceId && it.currency.equals(currency, true) }
+        val value = (discount?.discountValue?.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+        val total = when (discount?.discountType?.uppercase()) {
+            "PERCENT" -> subtotal * (1.0 - value.coerceAtMost(100.0) / 100.0)
+            "FIXED" -> subtotal - value
+            else -> subtotal
+        }
+        result[currency] = total.coerceAtLeast(0.0)
+    }
+    return result
+}
+
+private fun invoiceBalancesByCurrency(
+    invoiceId: Int,
+    totals: Map<String, Double>,
+    payments: List<Payment>
+): Map<String, Double> {
+    val paid = payments.filter { it.invoiceId == invoiceId }.groupBy { it.currency.uppercase() }
+        .mapValues { (_, rows) -> rows.sumOf { it.amount.toDoubleOrNull() ?: 0.0 } }
+    return totals.mapValues { (currency, total) -> (total - (paid[currency] ?: 0.0)).coerceAtLeast(0.0) }
+}
+
+@Composable
 @Composable
 private fun InvoiceDialog(
     s: (String) -> String,
     patients: List<Patient>,
+    services: List<InvoiceService>,
     initialPatientCode: String?,
     onDismiss: () -> Unit,
-    onSave: (Patient, String, String, String, String, String) -> Unit
+    onSave: (Patient, List<InvoiceDraftLine>, String, String, Double) -> Unit
 ) {
-    var patientCode by remember { mutableStateOf(initialPatientCode ?: patients.firstOrNull()?.code ?: "") }
+    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    var patientCode by remember { mutableStateOf(initialPatientCode ?: patients.firstOrNull()?.code.orEmpty()) }
     val patient = patients.firstOrNull { it.code == patientCode }
-    var service by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf("IQD") }
-    var date by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+    val lines = remember { mutableStateListOf(InvoiceDraftLine(serviceDate = today)) }
+    var invoiceDate by remember { mutableStateOf(today) }
     var note by remember { mutableStateOf("") }
+    var invoiceDiscount by remember { mutableStateOf("0") }
+    val discountPercent = (invoiceDiscount.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0)
+    val validLines = lines.filter { it.serviceName.isNotBlank() && (it.price.toDoubleOrNull() ?: 0.0) > 0 && it.currency.isNotBlank() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create invoice") },
+        title = { Text("Create multi-service invoice") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (patients.isEmpty()) Text("Add a patient before creating an invoice")
-                else if (initialPatientCode != null) {
-                    Text("Patient: ${patient?.name ?: "Selected patient"} (${initialPatientCode})")
-                } else patients.forEach { item ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = patientCode == item.code, onClick = { patientCode = item.code })
-                        Text("${item.name} (${item.code})")
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text("Patient", fontWeight = FontWeight.SemiBold, color = Navy)
+                var patientMenu by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { patientMenu = true }, modifier = Modifier.fillMaxWidth(), enabled = patients.isNotEmpty()) {
+                        Text(patient?.let { "${it.name} · ${it.code}" } ?: "Select patient")
+                    }
+                    DropdownMenu(expanded = patientMenu, onDismissRequest = { patientMenu = false }) {
+                        patients.forEach { item ->
+                            DropdownMenuItem(
+                                text = { Text("${item.name} · ${item.code}") },
+                                onClick = { patientCode = item.code; patientMenu = false }
+                            )
+                        }
                     }
                 }
-                Field("Service / treatment", service) { service = it }
-                Field("Total amount", amount) { amount = it }
-                Field("Currency", currency) { currency = it.uppercase() }
-                DatePickerField("Invoice date", date) { date = it }
-                Field("Notes", note) { note = it }
+                Text("Service line items", color = Navy, fontWeight = FontWeight.Bold)
+                lines.forEachIndexed { index, line ->
+                    var catalogueExpanded by remember(index) { mutableStateOf(false) }
+                    Card(colors = CardDefaults.cardColors(containerColor = Ivory)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Service ${index + 1}", color = Navy, fontWeight = FontWeight.Bold)
+                                if (lines.size > 1) TextButton(onClick = { lines.removeAt(index) }) { Text("Remove", color = Color(0xFFB3261E)) }
+                            }
+                            if (services.isNotEmpty()) {
+                                Box {
+                                    OutlinedButton(onClick = { catalogueExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose from price list") }
+                                    DropdownMenu(expanded = catalogueExpanded, onDismissRequest = { catalogueExpanded = false }) {
+                                        services.forEach { service ->
+                                            DropdownMenuItem(
+                                                text = { Text("${service.name} · ${service.standardPrice} ${service.currency}") },
+                                                onClick = {
+                                                    lines[index] = lines[index].copy(
+                                                        serviceName = service.name,
+                                                        price = service.standardPrice,
+                                                        currency = service.currency
+                                                    )
+                                                    catalogueExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Field("Service / treatment", line.serviceName) { lines[index] = lines[index].copy(serviceName = it) }
+                            DatePickerField("Service date", line.serviceDate) { lines[index] = lines[index].copy(serviceDate = it) }
+                            Field("Tooth reference (optional)", line.toothReference) { lines[index] = lines[index].copy(toothReference = it) }
+                            Field("Status (e.g. Planned / Completed)", line.status) { lines[index] = lines[index].copy(status = it) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(Modifier.weight(1f)) { Field("Price", line.price) { lines[index] = lines[index].copy(price = it) } }
+                                Box(Modifier.weight(1f)) { Field("Currency", line.currency) { lines[index] = lines[index].copy(currency = it.uppercase()) } }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Discount", color = Color.Gray)
+                                TextButton(onClick = {
+                                    lines[index] = lines[index].copy(discountType = if (line.discountType == "PERCENT") "FIXED" else "PERCENT")
+                                }) { Text(if (line.discountType == "PERCENT") "Percent %" else if (line.discountType == "FIXED") "Fixed amount" else "No discount") }
+                                Box(Modifier.weight(1f)) {
+                                    Field("Discount value", line.discountValue) { lines[index] = lines[index].copy(discountValue = it) }
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { lines.add(InvoiceDraftLine(serviceDate = today)) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("＋ Add another service")
+                }
+                Field("Invoice discount (%) applied separately per currency", invoiceDiscount) { invoiceDiscount = it }
+                Text("Preview (separate currencies)", color = Navy, fontWeight = FontWeight.Bold)
+                validLines.groupBy { it.currency.uppercase() }.forEach { (currency, currencyLines) ->
+                    val subtotal = currencyLines.sumOf { row ->
+                        val base = row.price.toDoubleOrNull() ?: 0.0
+                        val disc = (row.discountValue.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                        when (row.discountType) {
+                            "PERCENT" -> base * (1.0 - disc.coerceAtMost(100.0) / 100.0)
+                            "FIXED" -> (base - disc).coerceAtLeast(0.0)
+                            else -> base
+                        }
+                    }
+                    val total = subtotal * (1.0 - discountPercent / 100.0)
+                    Text("${currency}: ${"%.2f".format(Locale.US, subtotal)} − invoice discount = ${"%.2f".format(Locale.US, total)}", fontWeight = FontWeight.SemiBold)
+                }
+                DatePickerField("Invoice date", invoiceDate) { invoiceDate = it }
+                Field("Invoice notes", note) { note = it }
+                if (patients.isEmpty()) Text("Add a patient before creating an invoice.", color = Color(0xFFB3261E))
+                if (validLines.size != lines.size) Text("Complete each service name, positive price and currency before saving.", color = Color(0xFFB3261E))
             }
         },
-        confirmButton = { TextButton(enabled = patient != null && service.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0 && date.isNotBlank(), onClick = { patient?.let { onSave(it, service, amount, currency, date, note) } }) { Text("Save invoice") } },
+        confirmButton = {
+            TextButton(
+                enabled = patient != null && validLines.isNotEmpty() && validLines.size == lines.size && invoiceDate.isNotBlank(),
+                onClick = { patient?.let { onSave(it, validLines, invoiceDate, note, discountPercent) } }
+            ) { Text("Save invoice") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
+
+
+@Composable
 @Composable
 private fun InvoicePaymentDialog(
     invoice: Invoice,
-    outstanding: Double,
+    balances: Map<String, Double>,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
+    onSave: (String, String, String, String) -> Unit
 ) {
+    val currencies = balances.keys.sorted()
+    var currency by remember { mutableStateOf(currencies.firstOrNull() ?: invoice.currency) }
     var amount by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var note by remember { mutableStateOf("") }
+    var currencyExpanded by remember { mutableStateOf(false) }
+    val outstanding = balances[currency] ?: 0.0
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record payment · ${invoice.invoiceNumber}") },
+        title = { Text("Record installment · ${invoice.invoiceNumber}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("${invoice.patientName} · ${invoice.patientCode}")
-                Text("Invoice total: ${invoice.totalAmount} ${invoice.currency}")
-                Text("Outstanding: ${"%.2f".format(Locale.US, outstanding)} ${invoice.currency}")
+                Text("Choose the currency being paid:")
+                Box {
+                    OutlinedButton(onClick = { currencyExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(currency) }
+                    DropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
+                        currencies.forEach { item ->
+                            DropdownMenuItem(text = { Text(item) }, onClick = { currency = item; currencyExpanded = false })
+                        }
+                    }
+                }
+                Text("Outstanding: ${"%.2f".format(Locale.US, outstanding)} ${currency}", fontWeight = FontWeight.Bold, color = Navy)
                 Field("Payment amount", amount) { amount = it }
                 DatePickerField("Payment date", date) { date = it }
                 Field("Payment note / method", note) { note = it }
+                balances.forEach { (code, value) ->
+                    Text("${code}: ${"%.2f".format(Locale.US, value)} remaining", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
-        confirmButton = { TextButton(enabled = (amount.toDoubleOrNull() ?: 0.0) > 0 && (amount.toDoubleOrNull() ?: 0.0) <= outstanding && date.isNotBlank(), onClick = { onSave(amount, date, note) }) { Text("Save and issue receipt") } },
+        confirmButton = {
+            TextButton(
+                enabled = outstanding > 0.000001 && (amount.toDoubleOrNull() ?: 0.0) > 0 &&
+                    (amount.toDoubleOrNull() ?: 0.0) <= outstanding + 0.000001 && date.isNotBlank(),
+                onClick = { onSave(amount, currency, date, note) }
+            ) { Text("Save installment / receipt") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
+
+
 
 @Composable
 private fun TreatmentPage(s: (String) -> String, treatments: List<Treatment>, onAdd: () -> Unit) {
