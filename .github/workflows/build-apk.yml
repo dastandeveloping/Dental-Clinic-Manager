@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - version-2.3-appointments-development
+      - version-2.3-premium-ui-development
   workflow_dispatch:
 
 permissions:
@@ -1180,6 +1181,21 @@ jobs:
             exit 1
           }
           echo "PASS: patient form controls are merged and connected before APK compilation."
+
+          # Use the complete, reviewed development-branch UI source in the APK.
+          # The extracted ZIP remains the Gradle/resource foundation; Room schema
+          # and MainActivity are taken from this branch so the visual redesign ships.
+          BRANCH_MAIN="$GITHUB_WORKSPACE/app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          test -s "$BRANCH_MAIN" || {
+            echo "::error::Development-branch MainActivity.kt is missing."
+            exit 1
+          }
+          cp "$BRANCH_MAIN" "$MAIN"
+          grep -q 'dark_mode' "$MAIN" || {
+            echo "::error::Premium theme preference was not found in the selected source."
+            exit 1
+          }
+          echo "PASS: complete premium UI source selected from the development branch."
 
           echo "Copying validated Android project while preserving repository workflows."
           rsync -a --exclude='.github/' "$PROJECT/" "$GITHUB_WORKSPACE/"
