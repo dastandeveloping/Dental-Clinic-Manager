@@ -1167,7 +1167,7 @@ jobs:
               if import_line not in source:
                   if anchor not in source:
                       raise SystemExit(f"Cannot merge {import_line}: import anchor {anchor} is missing.")
-                  source = source.replace(anchor, anchor + "\\n" + import_line, 1)
+                  source = source.replace(anchor, anchor + "\n" + import_line, 1)
           path.write_text(source)
           print("PASS: calculator TextAlign and sp imports merged")
           PY
