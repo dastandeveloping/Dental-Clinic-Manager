@@ -382,7 +382,7 @@ private fun ClinicApp() {
                     )
                 },
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White) {
+                    if (screen !in setOf("calculator", "currencyConverter")) NavigationBar(containerColor = Color.White) {
                         listOf(
                             "home" to "Home",
                             "patients" to "Patients",
@@ -403,7 +403,10 @@ private fun ClinicApp() {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(
+                            horizontal = if (screen in setOf("calculator", "currencyConverter")) 0.dp else 16.dp,
+                            vertical = if (screen in setOf("calculator", "currencyConverter")) 0.dp else 12.dp
+                        )
                 ) {
                     when (screen) {
                         "home" -> Dashboard(
