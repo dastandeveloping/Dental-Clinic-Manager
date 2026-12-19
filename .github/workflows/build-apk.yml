@@ -1187,6 +1187,10 @@ jobs:
           MAIN="app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
           echo "--- Generated MainActivity.kt lines 680-720 ---"
           nl -ba "$MAIN" | sed -n '680,720p'
+          echo "--- Invoice launcher scope ---"
+          nl -ba "$MAIN" | sed -n '190,230p'
+          echo "--- Suspected duplicate annotation locations ---"
+          nl -ba "$MAIN" | sed -n '2185,2220p;2310,2350p'
           echo "--- All else entries and following when entries ---"
           grep -nE '^[[:space:]]*else[[:space:]]*->|^[[:space:]]*"(appointments|payments|media|more)"[[:space:]]*->' "$MAIN" | tail -40
 
