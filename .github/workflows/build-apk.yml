@@ -1136,8 +1136,8 @@ jobs:
           # annotations and ensure the PDF writer stays a normal IO function.
           import re
           target, duplicate_annotations = re.subn(
-              r"(?m)^[ \t]*@Composable[ \t]*\n(?:[ \t]*\n[ \t]*@Composable[ \t]*\n)+",
-              "@Composable\n",
+              r"(?m)^([ \t]*)@Composable[ \t]*\n(?:(?:[ \t]*\n)*\1@Composable[ \t]*\n)+",
+              r"\1@Composable\n",
               target
           )
           target, pdf_annotations = re.subn(
