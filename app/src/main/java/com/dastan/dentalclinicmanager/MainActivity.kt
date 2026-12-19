@@ -1501,9 +1501,9 @@ private fun PatientPage(
         )
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                Icon(Icons.Filled.Sort, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
                 Text("Sort")
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                 DropdownMenuItem(text = { Text("A to Z") }, onClick = { sortMode = "name_asc"; sortMenuExpanded = false })
