@@ -1489,27 +1489,28 @@ private fun PatientPage(
     val categories = listOf("General Dentistry", "Orthodontics", "Implants", "Endodontics", "Restorative", "Crowns & Bridges", "Periodontal", "Pediatric", "Cosmetic")
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
-    var sortMode by remember { mutableStateOf("code") }
+    var sortMode by remember { mutableStateOf("code_asc") }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageHeader(strings("patients"), strings("addPatient"), onAdd)
         OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("📂  Import Patient Data (JSON)") }
         OutlinedTextField(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, label = { Text("Search name, patient code, or phone number") },
+            singleLine = true, placeholder = { Text("Search patients") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") }
         )
-        var sortMenuExpanded by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
-            Text("Sort patients:", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.width(10.dp))
-            Box {
-                OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                    Text(if (sortMode == "name") "Name A–Z  ▾" else "Patient code  ▾")
-                }
-                DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                    DropdownMenuItem(text = { Text("Name A–Z") }, onClick = { sortMode = "name"; sortMenuExpanded = false })
-                    DropdownMenuItem(text = { Text("Patient code") }, onClick = { sortMode = "code"; sortMenuExpanded = false })
-                }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            OutlinedButton(onClick = { sortMenuExpanded = true }) {
+                Icon(Icons.Filled.Sort, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Sort")
+            }
+            DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                DropdownMenuItem(text = { Text("A to Z") }, onClick = { sortMode = "name_asc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text("Z to A") }, onClick = { sortMode = "name_desc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text("Code Ascending") }, onClick = { sortMode = "code_asc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text("Code Descending") }, onClick = { sortMode = "code_desc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text("Date Modified") }, onClick = { sortMode = "modified"; sortMenuExpanded = false })
             }
         }
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1523,8 +1524,13 @@ private fun PatientPage(
             val matchesCategory = selectedCategory == "All" || patientCategories.any { it.equals(selectedCategory, true) || (selectedCategory == "Implants" && it.equals("Dental Implant", true)) }
             matchesQuery && matchesCategory
         }.let { matches ->
-            if (sortMode == "name") matches.sortedWith(compareBy<Patient> { it.name.trim().lowercase(Locale.US) }.thenBy { it.code.uppercase(Locale.US) })
-            else matches.sortedWith(compareBy<Patient> { it.code.trim().uppercase(Locale.US) }.thenBy { it.name.trim().lowercase(Locale.US) })
+            when (sortMode) {
+                "name_asc" -> matches.sortedWith(compareBy<Patient> { it.name.trim().lowercase(Locale.US) }.thenBy { it.code.uppercase(Locale.US) })
+                "name_desc" -> matches.sortedWith(compareByDescending<Patient> { it.name.trim().lowercase(Locale.US) }.thenBy { it.code.uppercase(Locale.US) })
+                "code_desc" -> matches.sortedWith(compareByDescending<Patient> { it.code.trim().uppercase(Locale.US) }.thenBy { it.name.trim().lowercase(Locale.US) })
+                "modified" -> matches.sortedWith(compareByDescending<Patient> { it.lastModified }.thenBy { it.name.trim().lowercase(Locale.US) })
+                else -> matches.sortedWith(compareBy<Patient> { it.code.trim().uppercase(Locale.US) }.thenBy { it.name.trim().lowercase(Locale.US) })
+            }
         }
         if (filtered.isEmpty()) EmptyMessage(if (patients.isEmpty()) strings("emptyPatients") else "No matching patients")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
