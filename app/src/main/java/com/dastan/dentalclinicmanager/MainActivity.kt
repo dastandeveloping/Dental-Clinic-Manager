@@ -908,7 +908,6 @@ private fun collectPatientFolderDocuments(
     return output
 }
 
-@Composable
 private fun saveInvoicePdf(
     context: android.content.Context,
     destination: Uri,
@@ -1409,8 +1408,8 @@ private fun PatientPage(
             val matchesCategory = selectedCategory == "All" || patientCategories.any { it.equals(selectedCategory, true) || (selectedCategory == "Implants" && it.equals("Dental Implant", true)) }
             matchesQuery && matchesCategory
         }.let { matches ->
-            if (sortMode == "name") matches.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.trim() }.thenBy { it.code.uppercase(Locale.US) })
-            else matches.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.code.trim() }.thenBy { it.name.trim() })
+            if (sortMode == "name") matches.sortedWith(compareBy<Patient> { it.name.trim().lowercase(Locale.US) }.thenBy { it.code.uppercase(Locale.US) })
+            else matches.sortedWith(compareBy<Patient> { it.code.trim().uppercase(Locale.US) }.thenBy { it.name.trim().lowercase(Locale.US) })
         }
         if (filtered.isEmpty()) EmptyMessage(if (patients.isEmpty()) strings("emptyPatients") else "No matching patients")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2480,7 +2479,6 @@ private fun invoiceBalancesByCurrency(
 }
 
 @Composable
-@Composable
 private fun InvoiceDialog(
     s: (String) -> String,
     patients: List<Patient>,
@@ -2619,7 +2617,6 @@ private fun InvoiceDialog(
 
 
 
-@Composable
 @Composable
 private fun InvoicePaymentDialog(
     invoice: Invoice,
