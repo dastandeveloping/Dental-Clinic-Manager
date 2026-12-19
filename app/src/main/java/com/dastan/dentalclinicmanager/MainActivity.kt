@@ -1062,38 +1062,209 @@ private fun InvoiceServiceDialog(
 
 @Composable
 private fun ClinicCalculatorPage() {
-    var first by remember { mutableStateOf("") }
-    var second by remember { mutableStateOf("") }
-    var operation by remember { mutableStateOf("+") }
-    val a = first.toDoubleOrNull()
-    val b = second.toDoubleOrNull()
-    val answer = if (a == null || b == null) null else when (operation) {
-        "+" -> a + b
-        "−" -> a - b
-        "×" -> a * b
-        "÷" -> if (b == 0.0) null else a / b
-        else -> null
-    }
+    var expression by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf("0") }
+    var evaluated by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
     var usd by remember { mutableStateOf("") }
     var rate by remember { mutableStateOf("") }
-    val iqd = (usd.toDoubleOrNull() ?: 0.0) * (rate.toDoubleOrNull() ?: 0.0)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Calculator and exchange", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
-        Text("Basic calculator", color = Navy, fontWeight = FontWeight.Bold)
-        Field("First number", first) { first = it }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            listOf("+", "−", "×", "÷").forEach { symbol ->
-                FilterChip(selected = operation == symbol, onClick = { operation = symbol }, label = { Text(symbol) })
+    var showConverter by remember { mutableStateOf(false) }
+
+    fun format(value: Double): String =
+        if (!value.isFinite()) "Error"
+        else java.math.BigDecimal.valueOf(if (kotlin.math.abs(value) < 1e-10) 0.0 else value)
+            .stripTrailingZeros().toPlainString()
+
+    fun calculate(source: String): Double {
+        class Parser(private val input: String) {
+            var p = 0
+            fun spaces() { while (p < input.length && input[p].isWhitespace()) p++ }
+            fun take(c: Char): Boolean {
+                spaces()
+                if (p < input.length && input[p] == c) { p++; return true }
+                return false
+            }
+            fun parse(): Double {
+                val v = expression()
+                spaces()
+                require(p == input.length && v.isFinite()) { "Invalid calculation" }
+                return v
+            }
+            fun expression(): Double {
+                var v = term()
+                while (true) {
+                    if (take('+')) v += term()
+                    else if (take('-')) v -= term()
+                    else return v
+                }
+            }
+            fun term(): Double {
+                var v = factor()
+                while (true) {
+                    if (take('*')) v *= factor()
+                    else if (take('/')) {
+                        val d = factor()
+                        require(d != 0.0) { "Cannot divide by zero" }
+                        v /= d
+                    } else return v
+                }
+            }
+            fun factor(): Double {
+                val sign = if (take('-')) -1.0 else { take('+'); 1.0 }
+                var v = primary() * sign
+                while (take('%')) v /= 100.0
+                return v
+            }
+            fun primary(): Double {
+                if (take('(')) {
+                    val v = expression()
+                    require(take(')')) { "Missing bracket" }
+                    return v
+                }
+                spaces()
+                val start = p
+                var dot = false
+                while (p < input.length) {
+                    val ch = input[p]
+                    if (ch.isDigit()) p++
+                    else if (ch == '.' && !dot) { dot = true; p++ }
+                    else break
+                }
+                require(p > start) { "Enter a number" }
+                return input.substring(start, p).toDouble()
             }
         }
-        Field("Second number", second) { second = it }
-        Text("Result: ${answer?.let { "%.4f".format(Locale.US, it) } ?: "—"}", fontWeight = FontWeight.Bold, color = Teal)
-        Divider()
-        Text("Manual currency converter", color = Navy, fontWeight = FontWeight.Bold)
-        Text("Enter the exchange rate yourself. No live rate is assumed.")
-        Field("Amount in USD", usd) { usd = it }
-        Field("IQD for 1 USD", rate) { rate = it }
-        Text("IQD result: ${"%.2f".format(Locale.US, iqd)}", fontWeight = FontWeight.Bold, color = Teal)
+        return Parser(source.replace('×', '*').replace('÷', '/').replace('−', '-')).parse()
+    }
+
+    fun press(key: String) {
+        when (key) {
+            "AC" -> { expression = ""; result = "0"; evaluated = false; error = false }
+            "⌫" -> {
+                if (evaluated || error) { expression = ""; result = "0"; evaluated = false; error = false }
+                else if (expression.isNotEmpty()) {
+                    expression = expression.dropLast(1)
+                    if (expression.isBlank()) result = "0"
+                    else runCatching { format(calculate(expression)) }.onSuccess { result = it }
+                }
+            }
+            "±" -> {
+                if (evaluated && result != "Error") expression = result
+                val split = expression.indexOfLast { it in "+−×÷(" } + 1
+                val tail = expression.substring(split)
+                expression = if (tail.startsWith("-")) expression.removeRange(split, split + 1)
+                    else expression.substring(0, split) + "-" + tail
+                evaluated = false
+                error = false
+                runCatching { format(calculate(expression)) }.onSuccess { result = it }
+            }
+            "%" -> {
+                if (evaluated) expression = result
+                expression += "%"
+                evaluated = false
+                runCatching { format(calculate(expression)) }.onSuccess { result = it }
+            }
+            "=" -> if (expression.isNotBlank()) {
+                runCatching { format(calculate(expression)) }
+                    .onSuccess { result = it; evaluated = true; error = false }
+                    .onFailure { result = "Error"; evaluated = true; error = true }
+            }
+            "+", "−", "×", "÷" -> {
+                if (error) { expression = ""; result = "0"; error = false }
+                if (evaluated) expression = result
+                evaluated = false
+                val last = expression.lastOrNull()
+                if (last == null) { if (key == "−") expression = "-" }
+                else if (last in "+−×÷") expression = expression.dropLast(1) + key
+                else expression += key
+                runCatching { format(calculate(expression)) }.onSuccess { result = it }
+            }
+            "." -> {
+                if (evaluated || error) { expression = ""; result = "0"; evaluated = false; error = false }
+                val start = expression.indexOfLast { it in "+−×÷()%(" } + 1
+                if (!expression.substring(start).contains('.')) {
+                    expression += if (expression.isEmpty() || expression.last() in "+−×÷(") "0." else "."
+                }
+            }
+            else -> {
+                if (evaluated || error) { expression = ""; result = "0"; evaluated = false; error = false }
+                expression += key
+                runCatching { format(calculate(expression)) }.onSuccess { result = it }
+            }
+        }
+    }
+
+    val keys = listOf(
+        listOf("AC", "±", "%", "÷"),
+        listOf("7", "8", "9", "×"),
+        listOf("4", "5", "6", "−"),
+        listOf("1", "2", "3", "+"),
+        listOf("⌫", "0", ".", "=")
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Calculator", style = MaterialTheme.typography.headlineSmall, color = Navy, fontWeight = FontWeight.Bold)
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF101820))
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(expression.ifBlank { " " }, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
+                    color = Color(0xFFB9C4CC), style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                Text(result, Modifier.fillMaxWidth(), textAlign = TextAlign.End,
+                    color = if (error) Color(0xFFFF8A80) else Color.White,
+                    style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            keys.forEach { rowKeys ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    rowKeys.forEach { key ->
+                        val operator = key in setOf("÷", "×", "−", "+")
+                        val utility = key in setOf("AC", "±", "%", "⌫")
+                        val bg = when {
+                            key == "=" -> Color(0xFF2E8B78)
+                            operator -> Color(0xFFDCEBE7)
+                            utility -> Color(0xFFE5E9EC)
+                            else -> Color.White
+                        }
+                        val fg = when {
+                            key == "=" -> Color.White
+                            operator -> Color(0xFF176B5B)
+                            utility -> Color(0xFF24313A)
+                            else -> Navy
+                        }
+                        Surface(
+                            Modifier.weight(1f).height(66.dp).clickable { press(key) },
+                            shape = RoundedCornerShape(22.dp), color = bg, shadowElevation = 1.dp
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(key, color = fg, fontSize = if (key.length > 1) 20.sp else 25.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        OutlinedButton(onClick = { showConverter = !showConverter }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (showConverter) "Hide currency converter" else "Open currency converter")
+        }
+        if (showConverter) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Manual USD → IQD converter", color = Navy, fontWeight = FontWeight.Bold)
+                    Text("Enter the exchange rate yourself. No live rate is assumed.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Field("Amount in USD", usd) { usd = it }
+                    Field("IQD for 1 USD", rate) { rate = it }
+                    val converted = (usd.toDoubleOrNull() ?: 0.0) * (rate.toDoubleOrNull() ?: 0.0)
+                    Text("IQD result: " + "%,.2f".format(Locale.US, converted), color = Teal, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
     }
 }
 
