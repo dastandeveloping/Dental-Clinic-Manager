@@ -1266,7 +1266,10 @@ private fun ClinicCalculatorPage() {
                 }
             }
         }
-    }\n}\n\n@Composable
+    }
+}
+
+@Composable
 private fun CurrencyConverterPage() {
     var usd by remember { mutableStateOf("") }
     var rate by remember { mutableStateOf("170000") }
