@@ -1049,7 +1049,16 @@ private fun InvoiceServiceDialog(
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Field("Service name", name) { name = it }
                 Field("Standard price", price) { price = it }
-                Field("Currency (e.g. IQD, USD)", currency) { currency = it.uppercase() }
+                var currencyExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { currencyExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (currency == "USD") "USD · US Dollar ($)" else "IQD · Iraqi Dinar (د.ع)")
+                    }
+                    DropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
+                        DropdownMenuItem(text = { Text("IQD · Iraqi Dinar (د.ع)") }, onClick = { currency = "IQD"; currencyExpanded = false })
+                        DropdownMenuItem(text = { Text("USD · US Dollar ($)") }, onClick = { currency = "USD"; currencyExpanded = false })
+                    }
+                }
             }
         },
         confirmButton = {
@@ -2511,9 +2520,22 @@ private fun InvoiceDialog(
                             DatePickerField("Service date", line.serviceDate) { lines[index] = lines[index].copy(serviceDate = it) }
                             Field("Tooth reference (optional)", line.toothReference) { lines[index] = lines[index].copy(toothReference = it) }
                             Field("Status (e.g. Planned / Completed)", line.status) { lines[index] = lines[index].copy(status = it) }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            var currencyExpanded by remember(index) { mutableStateOf(false) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) { Field("Price", line.price) { lines[index] = lines[index].copy(price = it) } }
-                                Box(Modifier.weight(1f)) { Field("Currency", line.currency) { lines[index] = lines[index].copy(currency = it.uppercase()) } }
+                                Box(Modifier.weight(1f)) {
+                                    OutlinedButton(onClick = { currencyExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (line.currency == "USD") "USD · $" else "IQD · د.ع")
+                                    }
+                                    DropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
+                                        DropdownMenuItem(text = { Text("IQD · Iraqi Dinar (د.ع)") }, onClick = {
+                                            lines[index] = lines[index].copy(currency = "IQD"); currencyExpanded = false
+                                        })
+                                        DropdownMenuItem(text = { Text("USD · US Dollar ($)") }, onClick = {
+                                            lines[index] = lines[index].copy(currency = "USD"); currencyExpanded = false
+                                        })
+                                    }
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Discount", color = Color.Gray)
