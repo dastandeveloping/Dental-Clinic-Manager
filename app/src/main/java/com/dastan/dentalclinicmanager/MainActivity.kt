@@ -1078,7 +1078,7 @@ private fun ClinicCalculatorPage() {
     var evaluated by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var usd by remember { mutableStateOf("") }
-    var rate by remember { mutableStateOf("") }
+    var rate by remember { mutableStateOf("170000") }
     var showConverter by remember { mutableStateOf(false) }
     var converterTab by remember { mutableIntStateOf(0) }
     var iqdAmount by remember { mutableStateOf("") }
