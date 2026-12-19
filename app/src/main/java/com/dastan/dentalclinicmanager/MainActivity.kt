@@ -830,7 +830,7 @@ private fun PatientMediaExportPage(
     val videoCount = attachments.size - photoCount
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Patient Media Export", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text("Package all photos and videos attached to patient profiles into one ZIP, separated into folders by patient code.", color = Color.DarkGray)
+        Text("Package all photos and videos attached to patient profiles into one ZIP, separated into folders by patient code.", color = MaterialTheme.colorScheme.onSurface)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             MediaCountCard("Patients", grouped.size.toString(), Modifier.weight(1f))
             MediaCountCard("Photos", photoCount.toString(), Modifier.weight(1f))
@@ -846,7 +846,7 @@ private fun PatientMediaExportPage(
                             Text("📁", modifier = Modifier.padding(end = 10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(entry.key, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Text("${entry.value.count { it.mimeType.startsWith("image/", true) }} photos · ${entry.value.count { it.mimeType.startsWith("video/", true) }} videos", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                                Text("${entry.value.count { it.mimeType.startsWith("image/", true) }} photos · ${entry.value.count { it.mimeType.startsWith("video/", true) }} videos", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -860,7 +860,7 @@ private fun PatientMediaExportPage(
         OutlinedButton(onClick = onOpen, enabled = status?.startsWith("Export complete") == true, modifier = Modifier.fillMaxWidth()) {
             Text("Open Exported Media Archive")
         }
-        Text("Original attachments remain untouched. Files the app cannot read are skipped and counted.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        Text("Original attachments remain untouched. Files the app cannot read are skipped and counted.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -869,7 +869,7 @@ private fun MediaCountCard(label: String, value: String, modifier: Modifier = Mo
     Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            Text(label, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -1030,7 +1030,7 @@ private fun MorePage(
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("More", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text("Clinic tools and management", color = Color.Gray)
+        Text("Clinic tools and management", color = MaterialTheme.colorScheme.onSurfaceVariant)
         ActionCard("Payments · read only", onPayments)
         ActionCard("Service price list", onServicePrices)
         ActionCard("Calculator", onCalculator)
@@ -1309,14 +1309,14 @@ private fun CurrencyConverterPage() {
                 Tab(selected = converterTab == index, onClick = { converterTab = index }, text = { Text(label, maxLines = 1) })
             }
         }
-        Text("Set the market rate in the third tab. Conversions use that rate.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        Text("Set the market rate in the third tab. Conversions use that rate.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         when (converterTab) {
             0 -> {
                 Field("Amount in USD", usd) { usd = it }
                 val baseRate = rate.toDoubleOrNull() ?: 0.0
                 val converted = (usd.toDoubleOrNull() ?: 0.0) * baseRate / 100.0
                 Text("IQD result: " + "%,.0f".format(Locale.US, converted), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("Based on 100 USD = " + "%,.0f IQD".format(Locale.US, baseRate), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Text("Based on 100 USD = " + "%,.0f IQD".format(Locale.US, baseRate), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             1 -> {
                 Field("Amount in IQD", iqdAmount) { iqdAmount = it }
@@ -1354,40 +1354,104 @@ private fun Dashboard(
     onAddPatient: () -> Unit,
     onAddAppointment: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Welcome back", color = Color.Gray, style = MaterialTheme.typography.bodyMedium)
-                Text(strings("home"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text(strings("app"), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+    val todayLabel = remember {
+        SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("WELCOME BACK", color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(strings("home"), style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
+                Text(todayLabel, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
             }
-            Text("🦷", style = MaterialTheme.typography.headlineLarge)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.13f)
+            ) {
+                Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                    Text("🦷", style = MaterialTheme.typography.headlineLarge)
+                }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Your clinic at a glance", color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Keep patient care and today's schedule organised.",
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.bodySmall)
+                    Text("CLINIC OVERVIEW", color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+                Text("✦", color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.displaySmall)
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             StatCard("Patients", patientsCount.toString(), Modifier.weight(1f))
             StatCard("Appointments", appointmentsCount.toString(), Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            StatCard("Today's visits", appointmentsCount.toString(), Modifier.weight(1f))
-            StatCard("Clinic", "Active", Modifier.weight(1f))
+
+        Text("Quick actions", fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onAddPatient,
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                shape = RoundedCornerShape(15.dp)
+            ) { Text("＋  Patient") }
+            OutlinedButton(
+                onClick = onAddAppointment,
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                shape = RoundedCornerShape(15.dp)
+            ) { Text("＋  Appointment") }
         }
-        Text("Quick actions", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(onClick = onAddPatient, modifier = Modifier.weight(1f)) { Text("＋ Patient") }
-            OutlinedButton(onClick = onAddAppointment, modifier = Modifier.weight(1f)) { Text("＋ Appointment") }
-        }
-        Text("Clinic overview", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-        ActionCard("View patients", onPatients)
-        ActionCard("View appointments", onAppointments)
+
+        Text("Clinic workspace", fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.titleMedium)
+        ActionCard("👥   View patients", onPatients)
+        ActionCard("▦   View appointments", onAppointments)
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    Card(
+        modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+    ) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -1395,12 +1459,20 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun ActionCard(label: String, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 17.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text("›", color = MaterialTheme.colorScheme.secondary,
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1682,7 +1754,7 @@ private fun OdontogramPage(
                 Text(patient.code, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             }
             Text("Dental chart · ${patient.name}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Select a tooth, surface and condition, then save the finding.", color = Color.Gray)
+            Text("Select a tooth, surface and condition, then save the finding.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item { Text("Permanent teeth", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         item { ToothRow(permanentUpper, selectedTooth) { selectedTooth = it } }
@@ -1720,7 +1792,7 @@ private fun OdontogramPage(
                 }
             }
         } }
-        item { Text("Clinical documentation aid only. Confirm findings clinically before treatment.", color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
+        item { Text("Clinical documentation aid only. Confirm findings clinically before treatment.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -1831,16 +1903,16 @@ private fun AppointmentPage(
                     onClick = { returnAfterDatePick = false; view = key },
                     modifier = Modifier.size(54.dp),
                     shape = RoundedCornerShape(14.dp),
-                    color = if (selected) Color(0xFFE9DDF5) else Color.Transparent,
+                    color = if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f) else Color.Transparent,
                     border = androidx.compose.foundation.BorderStroke(
                         if (selected) 1.5.dp else 1.dp,
-                        if (selected) Color(0xFFB99BD8) else Color(0xFFD5DCE3)
+                        if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
                     )
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             symbol,
-                            color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF596574),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -1994,7 +2066,7 @@ private fun AppointmentPage(
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     if (day != null) {
-                                        Text(day.toString(), color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF596574),
+                                        Text(day.toString(), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                                         if (dayItems.isNotEmpty()) {
                                             Text("${dayItems.size} appt", color = MaterialTheme.colorScheme.secondary,
@@ -2321,7 +2393,7 @@ private fun AppointmentCard(
                 )
             }
             Text("${appointment.date}  ·  Patient ID: ${appointment.patientCode}",
-                color = Color(0xFF596574), style = MaterialTheme.typography.bodySmall)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             patient?.phone?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone") }
             patient?.phone2?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone 2") }
             if (appointment.reason.isNotBlank()) {
@@ -2613,7 +2685,7 @@ private fun InvoiceDialog(
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Discount", color = Color.Gray)
+                                Text("Discount", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 TextButton(onClick = {
                                     lines[index] = lines[index].copy(discountType = if (line.discountType == "PERCENT") "FIXED" else "PERCENT")
                                 }) { Text(if (line.discountType == "PERCENT") "Percent %" else if (line.discountType == "FIXED") "Fixed amount" else "No discount") }
@@ -3059,7 +3131,7 @@ private fun AppointmentDialog(
                                         Text(patient.name, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             "${patient.code}  ·  ${patient.phone}${if (patient.phone2.isNotBlank()) "  ·  ${patient.phone2}" else ""}",
-                                            color = Color(0xFF596574),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             style = MaterialTheme.typography.labelSmall
                                         )
                                     }
