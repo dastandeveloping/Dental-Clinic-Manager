@@ -1034,7 +1034,8 @@ private fun MorePage(
     onMediaExport: () -> Unit,
     onServicePrices: () -> Unit,
     onCalculator: () -> Unit,
-    onCurrencyConverter: () -> Unit
+    onCurrencyConverter: () -> Unit,
+    onClinicAccounts: () -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("More", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -1044,6 +1045,7 @@ private fun MorePage(
         ActionCard("Calculator", onCalculator)
         ActionCard("Currency converter", onCurrencyConverter)
         ActionCard("Patient Media Export", onMediaExport)
+        ActionCard("Clinic accounts & profiles", onClinicAccounts)
     }
 }
 
