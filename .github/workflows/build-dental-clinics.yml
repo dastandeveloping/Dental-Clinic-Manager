@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP="Dental-Clinic-Manager-v2.3.2-Integrated-Root-Source-Step5.zip"
+          ZIP="Dental-Clinic-Manager-Step5-PatientCode-Zain-Visible-Phones-Source.zip"
           test -s "$ZIP" || { echo "::error::Agreed source archive missing: $ZIP"; exit 1; }
           mkdir -p "$RUNNER_TEMP/dental-clinics-source"
           unzip -q "$ZIP" -d "$RUNNER_TEMP/dental-clinics-source"
