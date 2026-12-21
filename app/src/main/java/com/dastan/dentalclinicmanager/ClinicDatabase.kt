@@ -100,6 +100,31 @@ data class InvoiceLineItem(
     val discountValue: String = "0"
 )
 
+
+@Entity(tableName = "daily_exchange_rates", indices = [Index(value = ["date", "currency"], unique = true)])
+data class DailyExchangeRate(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val date: String,
+    val currency: String = "USD",
+    val rateToIqd: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByAccountId: String = "",
+    val updatedByName: String = ""
+)
+
+@Entity(tableName = "exchange_rate_changes", indices = [Index(value = ["date", "changedAt"])])
+data class ExchangeRateChange(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val date: String,
+    val currency: String = "USD",
+    val previousRate: String,
+    val newRate: String,
+    val changedAt: Long = System.currentTimeMillis(),
+    val changedByAccountId: String = "",
+    val changedByName: String = "",
+    val managerNotified: Boolean = false
+)
+
 @Entity(tableName = "invoice_currency_discounts", indices = [Index(value = ["invoiceId"])])
 data class InvoiceCurrencyDiscount(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -175,6 +200,27 @@ interface ClinicDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addPayment(item: Payment)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveDailyExchangeRate(item: DailyExchangeRate)
+
+    @Query("SELECT * FROM daily_exchange_rates WHERE date = :date AND currency = :currency LIMIT 1")
+    suspend fun getDailyExchangeRate(date: String, currency: String = "USD"): DailyExchangeRate?
+
+    @Query("SELECT * FROM daily_exchange_rates ORDER BY date DESC")
+    fun dailyExchangeRates(): Flow<List<DailyExchangeRate>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addExchangeRateChange(item: ExchangeRateChange)
+
+    @Query("SELECT * FROM exchange_rate_changes ORDER BY changedAt DESC")
+    fun exchangeRateChanges(): Flow<List<ExchangeRateChange>>
+
+    @Query("SELECT COUNT(*) FROM exchange_rate_changes WHERE managerNotified = 0")
+    fun pendingManagerRateNotifications(): Flow<Int>
+
+    @Query("UPDATE exchange_rate_changes SET managerNotified = 1 WHERE id = :changeId")
+    suspend fun markManagerRateChangeNotified(changeId: Int)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addInvoice(item: Invoice): Long
@@ -303,8 +349,8 @@ interface ClinicDao {
 }
 
 @Database(
-    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class],
-    version = 12,
+    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
+    version = 13,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -597,6 +643,16 @@ abstract class ClinicDatabase : RoomDatabase() {
             }
         }
 
+
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS daily_exchange_rates (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', rateToIqd TEXT NOT NULL, updatedAt INTEGER NOT NULL, updatedByAccountId TEXT NOT NULL DEFAULT '', updatedByName TEXT NOT NULL DEFAULT '')")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_daily_exchange_rates_date_currency ON daily_exchange_rates(date, currency)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS exchange_rate_changes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, date TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', previousRate TEXT NOT NULL, newRate TEXT NOT NULL, changedAt INTEGER NOT NULL, changedByAccountId TEXT NOT NULL DEFAULT '', changedByName TEXT NOT NULL DEFAULT '', managerNotified INTEGER NOT NULL DEFAULT 0)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_exchange_rate_changes_date_changedAt ON exchange_rate_changes(date, changedAt)")
+            }
+        }
+
         @Volatile private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
@@ -605,7 +661,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinic_manager.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).addCallback(object : RoomDatabase.Callback() {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         installPatientActivityTriggers(db)
