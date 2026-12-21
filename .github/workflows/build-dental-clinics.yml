@@ -37,6 +37,7 @@ jobs:
           mkdir -p "$PKG"
           cp app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt "$PKG/MainActivity.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt "$PKG/ClinicDatabase.kt"
+          cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicAccounts.kt "$PKG/ClinicAccounts.kt"
 
           python3 - "$PROJECT" <<'PY'
           import pathlib, re, sys
