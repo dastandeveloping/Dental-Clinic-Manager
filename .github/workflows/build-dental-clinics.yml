@@ -1,4 +1,5 @@
 name: Build DENTAL CLINICS APK
+# Isolated debug build; original app identity is preserved.
 
 on:
   push:
