@@ -36,7 +36,7 @@ private fun readClinicAccounts(prefs: SharedPreferences): List<ClinicAccount> {
                 email = item.optString("email"),
                 phone = item.optString("phone"),
                 specialty = item.optString("specialty"),
-                role = item.optString("role", "DENTIST"),
+                role = if (item.optString("role", "DENTIST") == "SUPER_ADMIN") "MANAGER" else item.optString("role", "DENTIST"),
                 active = item.optBoolean("active", true)
             ))
         }
