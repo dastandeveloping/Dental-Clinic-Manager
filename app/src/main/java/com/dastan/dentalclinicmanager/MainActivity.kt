@@ -90,8 +90,9 @@ private fun ClinicApp() {
         isDarkMode = value
         appSettings.edit().putBoolean("dark_mode", value).apply()
     }
+    val clinicAccountSettings = remember { context.getSharedPreferences("clinic_accounts", android.content.Context.MODE_PRIVATE) }
     var showLanguageMenu by remember { mutableStateOf(false) }
-    var screen by remember { mutableStateOf("home") }
+    var screen by remember { mutableStateOf(if (clinicAccountSettings.getBoolean("clinic_setup_complete", false)) "home" else "clinicSetup") }
     var showPatientDialog by remember { mutableStateOf(false) }
     var showEditPatientDialog by remember { mutableStateOf(false) }
     var patientSaveError by remember { mutableStateOf<String?>(null) }
@@ -318,6 +319,7 @@ private fun ClinicApp() {
 
     BackHandler {
         when {
+            screen == "clinicSetup" -> Unit
             showExitDialog -> showExitDialog = false
             showPatientDialog -> showPatientDialog = false
             showEditPatientDialog -> showEditPatientDialog = false
@@ -409,7 +411,7 @@ private fun ClinicApp() {
                     )
                 },
                 bottomBar = {
-                    if (screen !in setOf("calculator", "currencyConverter")) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    if (screen !in setOf("calculator", "currencyConverter", "clinicSetup")) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                         listOf(
                             "home" to "Home",
                             "patients" to "Patients",
@@ -417,7 +419,7 @@ private fun ClinicApp() {
                             "more" to "More"
                         ).forEach { (route, label) ->
                             NavigationBarItem(
-                                selected = screen == route || (route == "more" && screen in setOf("payments", "media", "reports", "backup", "settings")),
+                                selected = screen == route || (route == "more" && screen in setOf("payments", "media", "reports", "backup", "settings", "clinicAccounts")),
                                 onClick = { screen = route },
                                 icon = { Text(navSymbol(route)) },
                                 label = { Text(label, maxLines = 1) }
@@ -436,6 +438,11 @@ private fun ClinicApp() {
                         )
                 ) {
                     when (screen) {
+                        "clinicSetup" -> ClinicSetupPage(
+                            prefs = clinicAccountSettings,
+                            onComplete = { screen = "home" }
+                        )
+                        "clinicAccounts" -> ClinicAccountsPage(prefs = clinicAccountSettings)
                         "home" -> Dashboard(
                             strings = strings,
                             patientsCount = patients.size,
@@ -525,7 +532,8 @@ private fun ClinicApp() {
                             onMediaExport = { screen = "media" },
                             onServicePrices = { screen = "servicePrices" },
                             onCalculator = { screen = "calculator" },
-                            onCurrencyConverter = { screen = "currencyConverter" }
+                            onCurrencyConverter = { screen = "currencyConverter" },
+                            onClinicAccounts = { screen = "clinicAccounts" }
                         )
                         "servicePrices" -> InvoiceServicePage(
                             services = invoiceServices,
