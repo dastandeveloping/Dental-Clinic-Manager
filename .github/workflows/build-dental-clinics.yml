@@ -44,9 +44,9 @@ jobs:
           new = "com.dastan.dentalclinics"
           gradle = root / "app/build.gradle.kts"
           text = gradle.read_text()
-          text, n1 = re.subn(r'namespace\\s*=\\s*["\\']' + re.escape(old) + r'["\\']',
+          text, n1 = re.subn(r'namespace\s*=\s*["\\']' + re.escape(old) + r'["\\']',
                              'namespace = "' + new + '"', text)
-          text, n2 = re.subn(r'applicationId\\s*=\\s*["\\']' + re.escape(old) + r'["\\']',
+          text, n2 = re.subn(r'applicationId\s*=\s*["\\']' + re.escape(old) + r'["\\']',
                              'applicationId = "' + new + '"', text)
           if n1 != 1 or n2 != 1:
               raise SystemExit(f"Expected one namespace and applicationId; got namespace={n1}, applicationId={n2}")
@@ -77,8 +77,8 @@ jobs:
           strings = list(root.rglob("strings.xml"))
           for p in strings:
               s = p.read_text()
-              s = re.sub(r'(<string\\s+name=["\\']app_name["\\']>).*?(</string>)',
-                         r'\\1DENTAL CLINICS\\2', s, count=1)
+              s = re.sub(r'(<string\s+name=["\\']app_name["\\']>).*?(</string>)',
+                         r'\1DENTAL CLINICS\2', s, count=1)
               p.write_text(s)
           print("PASS: unique package, app label and Room database configured")
           PY
