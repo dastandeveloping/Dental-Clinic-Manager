@@ -76,10 +76,10 @@ internal fun ClinicSetupPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Welcome to DentalClinics", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text("Set up your clinic. The first account becomes its Super Admin.")
+        Text("Set up your clinic. The first account becomes its Manager.")
         OutlinedTextField(clinicName, { clinicName = it }, label = { Text("Clinic name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         HorizontalDivider()
-        Text("Super Admin profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text("Manager profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(ownerName, { ownerName = it }, label = { Text("Full name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(email, { email = it }, label = { Text("Email address") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(phone, { phone = it }, label = { Text("Phone number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -91,7 +91,7 @@ internal fun ClinicSetupPage(
                 if (clinicName.isBlank() || ownerName.isBlank() || email.isBlank()) {
                     error = "Clinic name, full name and email are required."
                 } else {
-                    val owner = ClinicAccount(UUID.randomUUID().toString(), ownerName.trim(), email.trim(), phone.trim(), specialty.trim(), "SUPER_ADMIN", true)
+                    val owner = ClinicAccount(UUID.randomUUID().toString(), ownerName.trim(), email.trim(), phone.trim(), specialty.trim(), "MANAGER", true)
                     prefs.edit()
                         .putString("clinic_name", clinicName.trim())
                         .putBoolean("clinic_setup_complete", true)
@@ -101,7 +101,7 @@ internal fun ClinicSetupPage(
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Create clinic and Super Admin") }
+        ) { Text("Create clinic and Manager") }
     }
 }
 
@@ -121,17 +121,17 @@ internal fun ClinicAccountsPage(prefs: SharedPreferences) {
     ) {
         Text("Clinic accounts", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(clinicName, style = MaterialTheme.typography.titleMedium)
-        Text("The Super Admin has full clinic access. Dentist accounts are individual profiles; secure authentication and server-side permissions are part of the cloud milestone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("The Manager has full clinic access. Dentist accounts are individual profiles; secure authentication and server-side permissions are part of the cloud milestone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         accounts.forEach { account ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(account.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(if (account.role == "SUPER_ADMIN") "Super Admin" else "Dentist")
+                    Text(if (account.role == "MANAGER") "Manager" else "Dentist")
                     if (account.email.isNotBlank()) Text(account.email)
                     if (account.phone.isNotBlank()) Text(account.phone)
                     if (account.specialty.isNotBlank()) Text(account.specialty)
                     Text(if (account.active) "Active profile" else "Inactive profile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    if (account.role != "SUPER_ADMIN") {
+                    if (account.role != "MANAGER") {
                         TextButton(onClick = {
                             accounts = accounts.map { if (it.id == account.id) it.copy(active = !it.active) else it }
                             writeClinicAccounts(prefs, accounts)
