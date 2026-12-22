@@ -46,7 +46,7 @@ Deno.serve(async (request: Request) => {
   const specialty = typeof body.specialty === "string" ? body.specialty.trim() : "";
   const role = body.role;
 
-  if (!clinicId || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+  if (!clinicId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       !fullName || fullName.length > 160 || phone.length > 40 ||
       specialty.length > 120 || (role !== "MANAGER" && role !== "DENTIST")) {
     return reply(400, { error: "Provide a valid clinic, email, name, and role" });
