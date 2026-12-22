@@ -64,6 +64,26 @@ jobs:
               s = p.read_text()
               if old in s:
                   p.write_text(s.replace(old, new))
+
+          # Gate the application behind verified Supabase Owner authentication.
+          activity = root / "app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt"
+          s = activity.read_text()
+          old_declaration = "private fun ClinicApp() {"
+          if s.count(old_declaration) != 1:
+              raise SystemExit("Expected exactly one ClinicApp entry point.")
+          s = s.replace(old_declaration, "private fun ClinicAppContent(onLogout: () -> Unit) {", 1)
+          logout_anchor = """                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors"""
+          logout_replacement = """                            }
+                            IconButton(onClick = onLogout) { Text("↪", style = MaterialTheme.typography.titleLarge) }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors"""
+          if s.count(logout_anchor) != 1:
+              raise SystemExit("Could not safely locate the app-bar logout insertion point.")
+          s = s.replace(logout_anchor, logout_replacement, 1)
+          activity.write_text(s)
+
           db = root / "app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
           if not db.exists():
               candidates = list(root.rglob("ClinicDatabase.kt"))
@@ -81,7 +101,7 @@ jobs:
           s = re.sub(r'android:label="[^"]+"', 'android:label="DentalClinics"', s, count=1)
           # Supabase Auth and PostgREST require network access.
           if 'android.permission.INTERNET' not in s:
-              s = re.sub(r'(<manifest\\b[^>]*>)', r'\\1\\n    <uses-permission android:name="android.permission.INTERNET" />', s, count=1)
+              s = re.sub(r'(<manifest\b[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET" />', s, count=1)
           manifest.write_text(s)
 
           import os, json
@@ -92,11 +112,11 @@ jobs:
           if not project_url or not publishable_key:
               raise SystemExit("Supabase URL or publishable key is missing from build environment")
           config.write_text(
-              "package com.dastan.dentalclinics\\n\\n" +
-              "internal object SupabaseConfig {\\n" +
-              "    const val URL = " + json.dumps(project_url) + "\\n" +
-              "    const val PUBLISHABLE_KEY = " + json.dumps(publishable_key) + "\\n" +
-              "}\\n"
+              "package com.dastan.dentalclinics\n\n" +
+              "internal object SupabaseConfig {\n" +
+              "    const val URL = " + json.dumps(project_url) + "\n" +
+              "    const val PUBLISHABLE_KEY = " + json.dumps(publishable_key) + "\n" +
+              "}\n"
           )
 
           strings = list(root.rglob("strings.xml"))
