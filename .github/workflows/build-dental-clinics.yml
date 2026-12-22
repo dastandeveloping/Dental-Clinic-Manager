@@ -18,6 +18,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Extract agreed project and isolate app identity
+        env:
+          SUPABASE_URL: https://pontqgtlgwgbjmzqbpvm.supabase.co
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -38,6 +41,8 @@ jobs:
           cp app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt "$PKG/MainActivity.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt "$PKG/ClinicDatabase.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicAccounts.kt "$PKG/ClinicAccounts.kt"
+          cp app/src/main/java/com/dastan/dentalclinicmanager/DentalClinicsAuth.kt "$PKG/DentalClinicsAuth.kt"
+          test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::SUPABASE_PUBLISHABLE_KEY repository secret is missing"; exit 1; }
 
           python3 - "$PROJECT" <<'PY'
           import pathlib, re, sys
@@ -74,7 +79,25 @@ jobs:
           s = manifest.read_text()
           s = re.sub(r'android:label="@string/[^"]+"', 'android:label="DentalClinics"', s, count=1)
           s = re.sub(r'android:label="[^"]+"', 'android:label="DentalClinics"', s, count=1)
+          # Supabase Auth and PostgREST require network access.
+          if 'android.permission.INTERNET' not in s:
+              s = re.sub(r'(<manifest\\b[^>]*>)', r'\\1\\n    <uses-permission android:name="android.permission.INTERNET" />', s, count=1)
           manifest.write_text(s)
+
+          import os, json
+          config = root / "app/src/main/java/com/dastan/dentalclinics/SupabaseConfig.kt"
+          config.parent.mkdir(parents=True, exist_ok=True)
+          project_url = os.environ.get("SUPABASE_URL", "").strip()
+          publishable_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip()
+          if not project_url or not publishable_key:
+              raise SystemExit("Supabase URL or publishable key is missing from build environment")
+          config.write_text(
+              "package com.dastan.dentalclinics\\n\\n" +
+              "internal object SupabaseConfig {\\n" +
+              "    const val URL = " + json.dumps(project_url) + "\\n" +
+              "    const val PUBLISHABLE_KEY = " + json.dumps(publishable_key) + "\\n" +
+              "}\\n"
+          )
 
           strings = list(root.rglob("strings.xml"))
           for p in strings:
@@ -82,7 +105,7 @@ jobs:
               s = re.sub(r'(<string\s+name="app_name">).*?(</string>)', r'\1DentalClinics\2', s, count=1)
 
               p.write_text(s)
-          print("PASS: unique package, app label and Room database configured")
+          print("PASS: unique package, app label, Room database and Supabase client config configured")
           PY
 
           # Keep the extracted project as the build root, without changing the repository checkout.
