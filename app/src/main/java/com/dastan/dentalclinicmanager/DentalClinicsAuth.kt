@@ -228,7 +228,7 @@ private object SupabaseOwnerAuth {
 }
 
 @Composable
-private fun ClinicApp() {
+internal fun ClinicApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val store = remember { EncryptedSessionStore(context) }
     val scope = rememberCoroutineScope()
