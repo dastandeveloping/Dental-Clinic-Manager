@@ -99,3 +99,33 @@ A release must pass build tests, authorization/RLS tests (including cross-tenant
 ## Non-goals for the first implementation step
 
 This document does not claim that RLS, tenant isolation, invitations, MFA, subscriptions, or approval workflows have already been implemented. These require schema-aware implementation and tests against the actual Supabase project.
+
+
+## Verified production-backend and release checkpoint (2026-12-22)
+
+This checkpoint records a read-only inspection of the connected Supabase project and the latest branch build. It is evidence for planning, not a claim of production readiness.
+
+### APK compatibility baseline
+
+- Latest branch workflow run inspected: build #60, commit `3b56a58b0f0e0b334606112ccf082b3525fb3eec`; GitHub Actions reported success.
+- Downloaded artifact: `DentalClinics-signed-apk`, artifact ID `17591123503`, 11,316,865 bytes.
+- Artifact ZIP SHA-256: `0d61f4fd65e4705deaea0bbb1f027313517667e8580134c2ef7fe0a7e2f300d4`.
+- Extracted APK SHA-256: `110efe2a8faceb518a9762ea5cc5e05074a0f30b55428dddd2e37a438ec7e3b8`.
+- APK signing certificate SHA-256: `217c46cc8f204d5f469821bef6c1a2dcfa0ca97d003fd05d71ebae764d645edd`; this matches the established permanent certificate fingerprint.
+- This verifies the artifact's certificate identity, not installation/update behavior or runtime regression tests. Those still require device testing before release.
+
+### Live database schema observed
+
+The public schema currently contains only `app_owners`, `clinics`, and `clinic_memberships`. The membership table currently has `id`, `clinic_id`, `user_id`, `role`, `full_name`, `email`, `phone`, `specialty`, `active`, `created_at`, and `created_by`. It has no approval status, invitation-token hash, invitation expiry/revocation, or reviewer/decision fields. The inspected project had zero clinic rows and zero membership rows at this checkpoint. No Storage buckets were present in the earlier audit.
+
+The only recorded migration at this checkpoint is `20261222212635_restrict_platform_admin_rpc_execution`. It revokes direct authenticated execution of the three platform-administration RPCs while preserving authenticated execution of the narrowly scoped RLS helper functions. Current Android Owner login and local setup paths were inspected and do not call those three restricted RPC endpoints. The APK artifact certificate was verified separately; full device regression testing remains outstanding.
+
+### Invitation endpoint blocker — do not use for production onboarding yet
+
+The active Edge Function `bright-action` (display name `invite-clinic-member.`) currently:
+- accepts both `MANAGER` and `DENTIST` roles;
+- restricts Manager invitations to the Platform Owner, and Dentist invitations to a Manager of that clinic or the Platform Owner;
+- sends an Auth invitation and immediately inserts a membership with `active = true`;
+- does not create a pending approval record or use hashed, expiring, revocable, single-use invitation tokens.
+
+This conflicts with the approved Dentist approval and invitation policy. The current database schema also lacks the fields/tables needed to implement that policy safely. Do not patch the Edge Function alone: first design a backward-compatible schema and authorization/RLS migration, then implement server-side invitation redemption and approval as one tested workflow. Keep the current function unchanged until a reviewed replacement and rollback plan are ready.
