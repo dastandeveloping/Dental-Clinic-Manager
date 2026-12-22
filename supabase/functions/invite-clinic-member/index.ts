@@ -54,7 +54,7 @@ Deno.serve(async (request: Request) => {
 
   const token = authorization.slice("Bearer ".length);
   const callerClient = createClient(url, anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: { Authorization: "Bearer " + token } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const admin = createClient(url, serviceKey, {
