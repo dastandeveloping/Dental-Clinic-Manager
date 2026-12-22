@@ -9,3 +9,24 @@
 .clinic-form-grid input:focus{outline:2px solid #a9c8f5;border-color:#5b91d6}
 .clinic-form-grid button{align-self:end;min-height:42px}
 @media(max-width:760px){.create-clinic-panel{grid-template-columns:1fr;padding:17px}.clinic-form-grid{grid-template-columns:1fr}}
+
+
+.team-panel{background:#fff;border:1px solid #e5eaf0;border-radius:16px;padding:22px;margin:22px 0;box-shadow:0 8px 28px rgba(20,40,70,.035)}
+.team-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin-bottom:18px}
+.team-heading h2{font:700 20px Manrope,sans-serif;margin:4px 0}
+.team-heading p{margin:5px 0}
+.team-invite-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding-bottom:18px;border-bottom:1px solid #edf1f5}
+.team-invite-grid label{display:grid;gap:7px;font-size:12px;font-weight:600;color:#344256}
+.team-invite-grid input{width:100%;min-width:0;border:1px solid #dbe2ea;border-radius:9px;padding:11px 12px;font:inherit;font-weight:400;color:#172337}
+.team-invite-grid button{align-self:end;min-height:41px}
+.team-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:15px}
+.team-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #edf1f5;border-radius:10px;min-width:0}
+.team-row>div{flex:1;min-width:0}
+.team-row strong,.team-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.team-row strong{font-size:12px}
+.team-row small{font-size:10px;color:#8b9aaa;margin-top:3px}
+.member-active,.member-inactive{font-size:10px;padding:5px 8px;border-radius:20px;background:#e9f8f1;color:#21865b}
+.member-inactive{background:#f1f3f5;color:#7f8b98}
+.success-message{font-size:12px;color:#21865b;margin:12px 0}
+.team-error{font-size:12px;color:#b43b35;margin:12px 0}
+@media(max-width:760px){.team-invite-grid,.team-list{grid-template-columns:1fr}.team-heading{flex-direction:column}}
