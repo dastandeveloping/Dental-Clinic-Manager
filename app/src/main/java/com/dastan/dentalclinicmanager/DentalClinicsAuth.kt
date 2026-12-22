@@ -94,23 +94,26 @@ private class EncryptedSessionStore(context: Context) {
         prefs.edit().putString("payload", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
     }
 
-    fun read(): SupabaseSession? = runCatching {
-        val packed = Base64.decode(prefs.getString("payload", null) ?: return null, Base64.NO_WRAP)
-        require(packed.size > 12) { "Invalid saved session" }
-        val iv = packed.copyOfRange(0, 12)
-        val encrypted = packed.copyOfRange(12, packed.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        val json = JSONObject(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
-        SupabaseSession(
-            accessToken = json.getString("access"),
-            refreshToken = json.getString("refresh"),
-            userId = json.getString("user"),
-            expiresAtSeconds = json.getLong("expires")
-        )
-    }.getOrElse {
-        clear()
-        null
+    fun read(): SupabaseSession? {
+        val payload = prefs.getString("payload", null) ?: return null
+        return runCatching {
+            val packed = Base64.decode(payload, Base64.NO_WRAP)
+            require(packed.size > 12) { "Invalid saved session" }
+            val iv = packed.copyOfRange(0, 12)
+            val encrypted = packed.copyOfRange(12, packed.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            val json = JSONObject(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
+            SupabaseSession(
+                accessToken = json.getString("access"),
+                refreshToken = json.getString("refresh"),
+                userId = json.getString("user"),
+                expiresAtSeconds = json.getLong("expires")
+            )
+        }.getOrElse {
+            clear()
+            null
+        }
     }
 
     fun clear() {
