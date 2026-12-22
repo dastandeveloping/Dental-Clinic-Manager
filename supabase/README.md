@@ -39,3 +39,23 @@ Next implementation step:
 This is the database access-control foundation, not a complete online app. The current Android build still uses local SharedPreferences for clinic profiles and Room for clinic records. No cloud URL/key has been configured, no Android authentication screen has been connected, and no live sync or push notifications are active yet.
 
 Patient photos, X-rays, videos and PDFs are intentionally excluded from cloud storage in the agreed initial design.
+
+## Secure invitation function
+
+The trusted invitation endpoint is in `supabase/functions/invite-clinic-member/index.ts`.
+A follow-up migration revokes the direct Dentist-membership RPC from authenticated
+clients so Manager invitations must use this endpoint.
+
+Deploy from the Supabase CLI environment (not from the Android app):
+
+1. Link the local Supabase project and set the three server secrets:
+   - `SUPABASE_URL`
+   - `SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+2. Apply the new migration `20261222000200_secure_dentist_invitations.sql` in the SQL Editor.
+3. Deploy the function: `supabase functions deploy invite-clinic-member`.
+4. Keep the service-role key only in Supabase's server-side function secrets. Never put it in GitHub source, Android resources, browser JavaScript, or a client config.
+
+The function accepts an authenticated POST with `clinic_id`, `role` (`MANAGER` or `DENTIST`), `email`, and `full_name`; `phone` and `specialty` are optional. Only an application owner can invite Managers. A clinic Manager can invite Dentists only into their own clinic. There is no public signup path.
+
+Important operational note: the function sends the Auth invitation before inserting the clinic membership. If the membership insert fails after the email is sent, it returns an explicit reconciliation error; do not repeatedly resend invitations. Resolve the pending Auth user with the application owner before retrying.
