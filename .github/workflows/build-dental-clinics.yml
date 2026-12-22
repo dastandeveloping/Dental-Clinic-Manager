@@ -1,5 +1,5 @@
-name: Build DentalClinics APK
-# Isolated debug build; original app identity is preserved.
+name: Build DentalClinics Signed APK
+# Isolated app identity; signed with the established protected upload key.
 
 on:
   push:
@@ -45,19 +45,24 @@ jobs:
           test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::SUPABASE_PUBLISHABLE_KEY repository secret is missing"; exit 1; }
 
           python3 - "$PROJECT" <<'PY'
-          import pathlib, re, sys
+          import pathlib, re, sys, os, json
           root = pathlib.Path(sys.argv[1])
           old = "com.dastan.dentalclinicmanager"
           new = "com.dastan.dentalclinics"
           gradle = root / "app/build.gradle.kts"
-          text = gradle.read_text()
-          text, n1 = re.subn(r'namespace\s*=\s*"' + re.escape(old) + r'"', 'namespace = "' + new + '"', text)
-
-          text, n2 = re.subn(r'applicationId\s*=\s*"' + re.escape(old) + r'"', 'applicationId = "' + new + '"', text)
-
+          source = gradle.read_text()
+          source, n1 = re.subn(r'namespace\s*=\s*"' + re.escape(old) + r'"', 'namespace = "' + new + '"', source)
+          source, n2 = re.subn(r'applicationId\s*=\s*"' + re.escape(old) + r'"', 'applicationId = "' + new + '"', source)
           if n1 != 1 or n2 != 1:
               raise SystemExit(f"Expected one namespace and applicationId; got namespace={n1}, applicationId={n2}")
-          gradle.write_text(text)
+
+          # Always publish a versionCode above earlier test builds and make later runs monotonic.
+          run_number = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+          source, n3 = re.subn(r'versionCode\s*=\s*\d+', f'versionCode = {1000 + run_number}', source, count=1)
+          source, n4 = re.subn(r'versionName\s*=\s*"[^"]+"', f'versionName = "1.0.{run_number}"', source, count=1)
+          if n3 != 1 or n4 != 1:
+              raise SystemExit(f"Expected one versionCode and versionName; got {n3} and {n4}")
+          gradle.write_text(source)
 
           # Give the second installation its own Kotlin package and Room file.
           for p in root.rglob("*.kt"):
@@ -97,12 +102,10 @@ jobs:
           s = manifest.read_text()
           s = re.sub(r'android:label="@string/[^"]+"', 'android:label="DentalClinics"', s, count=1)
           s = re.sub(r'android:label="[^"]+"', 'android:label="DentalClinics"', s, count=1)
-          # Supabase Auth and PostgREST require network access.
           if 'android.permission.INTERNET' not in s:
               s = re.sub(r'(<manifest\b[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET" />', s, count=1)
           manifest.write_text(s)
 
-          import os, json
           config = root / "app/src/main/java/com/dastan/dentalclinics/SupabaseConfig.kt"
           config.parent.mkdir(parents=True, exist_ok=True)
           project_url = os.environ.get("SUPABASE_URL", "").strip()
@@ -117,16 +120,13 @@ jobs:
               "}\n"
           )
 
-          strings = list(root.rglob("strings.xml"))
-          for p in strings:
+          for p in root.rglob("strings.xml"):
               s = p.read_text()
               s = re.sub(r'(<string\s+name="app_name">).*?(</string>)', r'\1DentalClinics\2', s, count=1)
-
               p.write_text(s)
-          print("PASS: unique package, app label, Room database and Supabase client config configured")
+          print(f"PASS: package, versionCode={1000 + run_number}, Room file and Supabase config configured")
           PY
 
-          # Keep the extracted project as the build root, without changing the repository checkout.
           rsync -a "$PROJECT/" "$GITHUB_WORKSPACE/build-project/"
           test -s build-project/app/build.gradle.kts
 
@@ -147,24 +147,48 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build independent debug APK
-        working-directory: build-project
-        run: gradle --no-daemon clean assembleDebug
+      - name: Restore established signing key
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dental-clinic-upload.jks"
+          test -s "$RUNNER_TEMP/dental-clinic-upload.jks" || { echo "::error::Signing keystore could not be restored"; exit 1; }
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/dental-clinic-upload.jks" >> "$GITHUB_ENV"
 
-      - name: Verify package identity
+      - name: Build signed release APK
+        working-directory: build-project
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dental-clinic-upload.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          gradle --no-daemon clean assembleRelease
+
+      - name: Verify APK identity and signing certificate
         working-directory: build-project
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.dastan.dentalclinics'"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "application-label:'DentalClinics'"
+          BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.dastan.dentalclinics'"
+          echo "$BADGING" | grep -F "application-label:'DentalClinics'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
 
-      - name: Upload DentalClinics APK
+      - name: Upload signed DentalClinics APK
         uses: actions/upload-artifact@v4
         with:
-          name: DentalClinics-debug-apk
-          path: build-project/app/build/outputs/apk/debug/app-debug.apk
+          name: DentalClinics-signed-apk
+          path: build-project/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           compression-level: 0
