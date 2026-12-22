@@ -1,0 +1,38 @@
+name: DentalClinics Web
+on:
+  push:
+    branches:
+      - dental-clinics-online-offline
+    paths:
+      - "web/**"
+      - ".github/workflows/dentalclinics-web.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm install
+      - name: Build web app
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      - name: Upload production build
+        uses: actions/upload-artifact@v4
+        with:
+          name: DentalClinics-web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 14
