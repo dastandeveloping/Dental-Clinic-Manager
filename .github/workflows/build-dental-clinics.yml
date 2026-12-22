@@ -71,17 +71,15 @@ jobs:
           old_declaration = "private fun ClinicApp() {"
           if s.count(old_declaration) != 1:
               raise SystemExit("Expected exactly one ClinicApp entry point.")
-          s = s.replace(old_declaration, "private fun ClinicAppContent(onLogout: () -> Unit) {", 1)
-          logout_anchor = """                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors"""
-          logout_replacement = """                            }
-                            IconButton(onClick = onLogout) { Text("↪", style = MaterialTheme.typography.titleLarge) }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors"""
-          if s.count(logout_anchor) != 1:
-              raise SystemExit("Could not safely locate the app-bar logout insertion point.")
-          s = s.replace(logout_anchor, logout_replacement, 1)
+          s = s.replace(old_declaration, "internal fun ClinicAppContent(onLogout: () -> Unit) {", 1)
+          colors_marker = "colors = TopAppBarDefaults.topAppBarColors"
+          if s.count(colors_marker) != 1:
+              raise SystemExit("Could not safely locate the app-bar action area.")
+          colors_index = s.index(colors_marker)
+          actions_close = s.rfind("},", 0, colors_index)
+          if actions_close < 0:
+              raise SystemExit("Could not locate the app-bar actions boundary.")
+          s = s[:actions_close] + '                            IconButton(onClick = onLogout) { Text("↪", style = MaterialTheme.typography.titleLarge) }\n' + s[actions_close:]
           activity.write_text(s)
 
           db = root / "app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt"
