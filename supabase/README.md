@@ -59,3 +59,16 @@ Deploy from the Supabase CLI environment (not from the Android app):
 The function accepts an authenticated POST with `clinic_id`, `role` (`MANAGER` or `DENTIST`), `email`, and `full_name`; `phone` and `specialty` are optional. Only an application owner can invite Managers. A clinic Manager can invite Dentists only into their own clinic. There is no public signup path.
 
 Important operational note: the function sends the Auth invitation before inserting the clinic membership. If the membership insert fails after the email is sent, it returns an explicit reconciliation error; do not repeatedly resend invitations. Resolve the pending Auth user with the application owner before retrying.
+
+
+## Create a clinic from the DentalClinics website
+
+The website's Owner panel uses the trusted `create-clinic` Edge Function to create a clinic and invite its first Manager. Deploy it after setting the server-side secrets listed above:
+
+```bash
+supabase functions deploy create-clinic
+```
+
+The browser calls this function with the signed-in Owner session. It never receives the service-role key. The function verifies Owner status on the server, creates the clinic, sends the Manager invitation, and writes the Manager membership. If invitation delivery fails, it attempts to remove the newly created clinic. If membership creation fails after an invitation was sent, it returns the clinic ID for manual reconciliation rather than silently retrying.
+
+The new function source is `supabase/functions/create-clinic/index.ts`. It must be deployed to the same Supabase project used by the website and Android app before the Create Clinic form can succeed.
