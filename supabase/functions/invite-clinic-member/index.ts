@@ -94,6 +94,26 @@ Deno.serve(async (request: Request) => {
     }
   }
 
+  if (role === "DENTIST") {
+    const [{ count: activeDentists }, { data: sub }] = await Promise.all([
+      admin.from("clinic_memberships")
+        .select("id", { count: "exact", head: true })
+        .eq("clinic_id", clinicId)
+        .eq("role", "DENTIST")
+        .eq("active", true),
+      admin.from("clinic_subscriptions")
+        .select("max_dentists, status")
+        .eq("clinic_id", clinicId)
+        .maybeSingle(),
+    ]);
+    if (sub && (sub.status === "READ_ONLY" || sub.status === "SUSPENDED") && !isOwner) {
+      return reply(403, { error: "Your clinic subscription is not active. Renew to invite new Dentists." });
+    }
+    if (sub && typeof activeDentists === "number" && activeDentists >= sub.max_dentists && !isOwner) {
+      return reply(403, { error: `Dentist seat limit (${sub.max_dentists}) reached. Upgrade your plan to add more Dentists.` });
+    }
+  }
+
   const { data: duplicate, error: duplicateError } = await admin
     .from("clinic_memberships")
     .select("id")
@@ -129,6 +149,15 @@ Deno.serve(async (request: Request) => {
       error: "The invitation was sent, but clinic membership could not be saved. Contact the application owner before retrying.",
     });
   }
+
+  await admin.from("audit_events").insert({
+    clinic_id: clinicId,
+    actor_id: callerId,
+    action: "MEMBER_INVITED_DIRECT",
+    target_type: "clinic_memberships",
+    target_id: invitation.user.id,
+    metadata: { role, email },
+  });
 
   return reply(200, {
     invited: true,
