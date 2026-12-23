@@ -42,6 +42,7 @@ jobs:
           cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt "$PKG/ClinicDatabase.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicAccounts.kt "$PKG/ClinicAccounts.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/DentalClinicsAuth.kt "$PKG/DentalClinicsAuth.kt"
+          cp app/src/main/java/com/dastan/dentalclinicmanager/DentalClinicsCloudSync.kt "$PKG/DentalClinicsCloudSync.kt"
           test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::SUPABASE_PUBLISHABLE_KEY repository secret is missing"; exit 1; }
 
           python3 - "$PROJECT" <<'PY'

@@ -33,9 +33,14 @@ Deno.serve(async (request: Request) => {
   const fullName = typeof body.manager_full_name === "string" ? body.manager_full_name.trim() : "";
   const phone = typeof body.manager_phone === "string" ? body.manager_phone.trim() : "";
   const specialty = typeof body.manager_specialty === "string" ? body.manager_specialty.trim() : "";
+  const planCode = typeof body.plan_code === "string" && ["TRIAL", "STARTER", "PRO", "ENTERPRISE"].includes(body.plan_code)
+    ? body.plan_code
+    : "TRIAL";
+  const trialDaysRaw = typeof body.trial_days === "number" ? body.trial_days : 14;
+  const trialDays = Math.min(Math.max(Math.round(trialDaysRaw), 1), 365);
 
   if (clinicName.length < 1 || clinicName.length > 160 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       fullName.length < 1 || fullName.length > 160 || phone.length > 40 || specialty.length > 120) {
     return reply(400, { error: "Enter a valid clinic name and Manager name/email" });
   }
@@ -63,8 +68,31 @@ Deno.serve(async (request: Request) => {
 
   const { data: clinic, error: clinicError } = await admin
     .from("clinics").insert({ name: clinicName, created_by: authData.user.id })
-    .select("id,name").single();
+    .select("id,name,created_at").single();
   if (clinicError || !clinic) return reply(500, { error: "Could not create the clinic" });
+
+  const planDefaults: Record<string, { status: string; maxDentists: number; maxPatients: number; price: number }> = {
+    TRIAL: { status: "TRIALING", maxDentists: 3, maxPatients: 500, price: 0 },
+    STARTER: { status: "ACTIVE", maxDentists: 3, maxPatients: 1500, price: 29 },
+    PRO: { status: "ACTIVE", maxDentists: 10, maxPatients: 10000, price: 69 },
+    ENTERPRISE: { status: "ACTIVE", maxDentists: 50, maxPatients: 100000, price: 149 },
+  };
+  const defaults = planDefaults[planCode];
+  const trialEndsAt = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString();
+  const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  await admin.from("clinic_subscriptions").upsert({
+    clinic_id: clinic.id,
+    plan_code: planCode,
+    status: defaults.status,
+    billing_cycle: "MONTHLY",
+    monthly_price_usd: defaults.price,
+    max_dentists: defaults.maxDentists,
+    max_patients: defaults.maxPatients,
+    trial_ends_at: planCode === "TRIAL" ? trialEndsAt : null,
+    current_period_end: planCode === "TRIAL" ? trialEndsAt : periodEnd,
+    updated_by: authData.user.id,
+  });
 
   const { data: invitation, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
     data: { full_name: fullName, clinic_id: clinic.id, invited_role: "MANAGER" },
@@ -93,5 +121,20 @@ Deno.serve(async (request: Request) => {
     });
   }
 
-  return reply(200, { clinic, invited: true, manager_email: email, message: "Clinic created and Manager invitation sent" });
+  await admin.from("audit_events").insert({
+    clinic_id: clinic.id,
+    actor_id: authData.user.id,
+    action: "CLINIC_CREATED",
+    target_type: "clinics",
+    target_id: clinic.id,
+    metadata: { clinic_name: clinicName, plan_code: planCode, manager_email: email },
+  });
+
+  return reply(200, {
+    clinic,
+    plan_code: planCode,
+    invited: true,
+    manager_email: email,
+    message: "Clinic created and Manager invitation sent",
+  });
 });
