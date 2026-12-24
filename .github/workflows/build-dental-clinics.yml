@@ -39,6 +39,7 @@ jobs:
           PKG="$PROJECT/app/src/main/java/com/dastan/dentalclinicmanager"
           mkdir -p "$PKG"
           cp app/src/main/java/com/dastan/dentalclinicmanager/MainActivity.kt "$PKG/MainActivity.kt"
+          cp app/src/main/java/com/dastan/dentalclinicmanager/AppLanguage.kt "$PKG/AppLanguage.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicDatabase.kt "$PKG/ClinicDatabase.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/ClinicAccounts.kt "$PKG/ClinicAccounts.kt"
           cp app/src/main/java/com/dastan/dentalclinicmanager/DentalClinicsAuth.kt "$PKG/DentalClinicsAuth.kt"
