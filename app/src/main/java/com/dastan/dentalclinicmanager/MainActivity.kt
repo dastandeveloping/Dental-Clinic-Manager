@@ -866,7 +866,7 @@ private fun PatientMediaExportPage(
         }
         status?.let { Text(it, color = if (it.startsWith("Export failed")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary) }
         Button(onClick = onExport, enabled = attachments.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) "Preparing archive…" else "Export All Patient Media (.ZIP)")
+            Text(L(if (busy) "Preparing archive…" else "Export All Patient Media (.ZIP)"))
         }
         OutlinedButton(onClick = onOpen, enabled = status?.startsWith("Export complete") == true, modifier = Modifier.fillMaxWidth()) {
             Text(L("Open Exported Media Archive"))
@@ -1092,7 +1092,7 @@ private fun InvoiceServiceDialog(
     var currency by remember(initial?.id) { mutableStateOf(initial?.currency ?: "IQD") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add service" else "Edit service") },
+        title = { Text(L(if (initial == null) "Add service" else "Edit service")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Field(L("Service name"), name) { name = it }
@@ -1100,7 +1100,7 @@ private fun InvoiceServiceDialog(
                 var currencyExpanded by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(onClick = { currencyExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (currency == "USD") "USD · US Dollar ($)" else "IQD · Iraqi Dinar (د.ع)")
+                        Text(L(if (currency == "USD") "USD · US Dollar ($)" else "IQD · Iraqi Dinar (د.ع)"))
                     }
                     DropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
                         DropdownMenuItem(text = { Text(L("IQD · Iraqi Dinar (د.ع)")) }, onClick = { currency = "IQD"; currencyExpanded = false })
@@ -1957,7 +1957,7 @@ private fun AppointmentPage(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(Modifier.weight(1f)) {
-                Text(if (selectedDate == today) "Today" else selectedDate,
+                Text(if (selectedDate == today) L("Today") else selectedDate,
                     color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("${dateAppointments.size} ${L("Appointments")}",
                     color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
@@ -2707,7 +2707,7 @@ private fun InvoiceDialog(
                                 Text(L("Discount"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 TextButton(onClick = {
                                     lines[index] = lines[index].copy(discountType = if (line.discountType == "PERCENT") "FIXED" else "PERCENT")
-                                }) { Text(if (line.discountType == "PERCENT") "Percent %" else if (line.discountType == "FIXED") "Fixed amount" else "No discount") }
+                                }) { Text(L(if (line.discountType == "PERCENT") "Percent %" else if (line.discountType == "FIXED") "Fixed amount" else "No discount")) }
                                 Box(Modifier.weight(1f)) {
                                     Field(L("Discount value"), line.discountValue) { lines[index] = lines[index].copy(discountValue = it) }
                                 }
@@ -2826,13 +2826,13 @@ private fun PageHeader(title: String, action: String, onAdd: () -> Unit) {
         Text(L(title), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("+") }
     }
-    Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+    Text(L(action), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
     Spacer(Modifier.height(10.dp))
 }
 
 @Composable
 private fun EmptyMessage(message: String) {
-    Text(message, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(vertical = 12.dp))
+    Text(L(message), color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(vertical = 12.dp))
 }
 
 private fun statusLabel(s: (String) -> String, status: String) = when (status) {
@@ -3049,7 +3049,7 @@ private fun PatientDialog(
             TextButton(enabled = firstName.isNotBlank() && middleName.isNotBlank() && lastName.isNotBlank() && gender.isNotBlank() && preferredLanguage.isNotBlank() && (selectedCategories.isNotEmpty() || customCategories.isNotEmpty()), onClick = {
                 if (duplicateMatches.isNotEmpty() && !duplicateWarning) duplicateWarning = true
                 else onSave(firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes)
-            }) { Text(if (duplicateWarning) "Continue registration" else s("save")) }
+            }) { Text(if (duplicateWarning) L("Continue registration") else s("save")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(s("cancel")) } }
     )
