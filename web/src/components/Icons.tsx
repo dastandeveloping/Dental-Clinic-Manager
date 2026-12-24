@@ -17,8 +17,9 @@ const base = (props: IconProps) => ({
 
 export function IconBrand(props: IconProps) {
   return (
-    <svg {...base(props)}>
-      <path d="M12 3c-2.6-1.4-6.5-.4-7 3.8-.4 3.1.9 5.5 1.8 8.3.6 1.9 1.1 5.9 2.6 5.9 1.3 0 1.4-3.7 2.6-3.7s1.3 3.7 2.6 3.7c1.5 0 2-4 2.6-5.9.9-2.8 2.2-5.2 1.8-8.3-.5-4.2-4.4-5.2-7-3.8Z" />
+    <svg {...base(props)} viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M12 3c-4.3 0-7.1 2.9-7.1 7 0 2.6 1.1 4.3 2.1 6.1.9 1.6 1.4 3.4 2.4 3.4 1.1 0 1.2-4.9 2.6-4.9s1.4 4.9 2.6 4.9c1 0 1.5-1.8 2.4-3.4 1-1.8 2.1-3.5 2.1-6.1 0-4.1-2.8-7-7.1-7Z" />
+      <path d="M12 4.1c-1.8 0-3.2.6-4.2 1.8" fill="none" stroke="#A9C8F5" strokeWidth="1.05" />
     </svg>
   );
 }
