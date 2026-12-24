@@ -41,8 +41,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: var(--primary-soft);
-  color: var(--primary);
+  background: #173b68;
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(23, 59, 104, 0.16);
 }
 .eyebrow {
   font-size: 10px;
