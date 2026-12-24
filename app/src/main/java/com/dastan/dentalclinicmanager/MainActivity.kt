@@ -1977,7 +1977,7 @@ private fun AppointmentPage(
                     set(java.util.Calendar.MONTH, displayedMonth)
                     set(java.util.Calendar.DAY_OF_MONTH, 1)
                 }
-                localizeMonthYear(SimpleDateFormat("MMMM yyyy", Locale.US).format(monthCalendar.time), LocalAppLanguage.current)
+                SimpleDateFormat("MMMM yyyy", Locale.US).format(monthCalendar.time)
             }
             val firstWeekday = remember(displayedYear, displayedMonth) {
                 java.util.Calendar.getInstance().apply {
@@ -3402,7 +3402,7 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Mate
         }
         IconButton(onClick = {
             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText(L("Phone number"), number))
+            clipboard.setPrimaryClip(ClipData.newPlainText(lStr("Phone number"), number))
         }) {
             Icon(Icons.Default.ContentCopy, contentDescription = "Copy phone number", tint = MaterialTheme.colorScheme.primary)
         }
