@@ -106,7 +106,27 @@ jobs:
           s = re.sub(r'android:label="[^"]+"', 'android:label="DentalClinics"', s, count=1)
           if 'android.permission.INTERNET' not in s:
               s = re.sub(r'(<manifest\b[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET" />', s, count=1)
+          # Apply the DentalClinics tooth mark as the native Android launcher icon.
+          manifest = root / "app/src/main/AndroidManifest.xml"
+          s = manifest.read_text()
+          if re.search(r'android:icon="[^"]+"', s):
+              s = re.sub(r'android:icon="[^"]+"', 'android:icon="@drawable/dentalclinics_launcher"', s, count=1)
+          else:
+              s = re.sub(r'(<application\\b)', r'\\1 android:icon="@drawable/dentalclinics_launcher"', s, count=1)
+          if re.search(r'android:roundIcon="[^"]+"', s):
+              s = re.sub(r'android:roundIcon="[^"]+"', 'android:roundIcon="@drawable/dentalclinics_launcher"', s, count=1)
           manifest.write_text(s)
+          icon = root / "app/src/main/res/drawable/dentalclinics_launcher.xml"
+          icon.parent.mkdir(parents=True, exist_ok=True)
+          icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#173B68" android:pathData="M0,0h108v108h-108z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M54,17 C34,17 22,31 22,49 C22,62 29,72 34,82 C38,90 40,98 45,98 C50,98 49,73 54,73 C59,73 58,98 63,98 C68,98 70,90 74,82 C79,72 86,62 86,49 C86,31 74,17 54,17 Z"/>
+              <path android:fillColor="#00000000" android:strokeColor="#A9C8F5" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M54,23 C44,23 36,27 31,34"/>
+          </vector>
+          """)
 
           config = root / "app/src/main/java/com/dastan/dentalclinics/SupabaseConfig.kt"
           config.parent.mkdir(parents=True, exist_ok=True)
