@@ -379,6 +379,7 @@ internal fun ClinicApp() {
     val context = LocalContext.current
     val store = remember { EncryptedSessionStore(context) }
     val scope = rememberCoroutineScope()
+    var appLanguage by remember { mutableStateOf(CurrentAppLanguage.load(context)) }
     var session by remember { mutableStateOf<SupabaseSession?>(null) }
     var offlineMode by remember { mutableStateOf(false) }
     var checkingSession by remember { mutableStateOf(true) }
@@ -387,6 +388,12 @@ internal fun ClinicApp() {
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val direction = if (appLanguage == AppLanguage.ENGLISH) {
+        androidx.compose.ui.unit.LayoutDirection.Ltr
+    } else {
+        androidx.compose.ui.unit.LayoutDirection.Rtl
+    }
 
     LaunchedEffect(Unit) {
         val restored = withContext(Dispatchers.IO) {
@@ -405,129 +412,158 @@ internal fun ClinicApp() {
         checkingSession = false
     }
 
-    val activeSession = session
-    if (activeSession != null) {
-        Column(Modifier.fillMaxSize()) {
-            if (offlineMode || activeSession.isReadOnly) {
-                val bg = if (activeSession.isReadOnly) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
-                val fg = if (activeSession.isReadOnly) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(bg)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val label = if (activeSession.isReadOnly) {
-                        "Read-only plan: renew subscription to sync new changes."
-                    } else {
-                        "Offline mode · Using verified encrypted session"
-                    }
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = fg)
-                }
-            }
-            ClinicAppContent(
-                onLogout = {
-                    val token = activeSession.accessToken
-                    scope.launch(Dispatchers.IO) {
-                        SupabaseMultiRoleAuth.signOutServerSide(token)
-                    }
-                    store.clear()
-                    session = null
-                    offlineMode = false
-                    ActiveCloudSession.current = null
-                    password = ""
-                    errorMessage = null
-                }
-            )
-        }
-        return
-    }
-
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "DentalClinics",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Owner, Manager & Dentist Sign-In",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(24.dp))
-            if (checkingSession || busy) {
-                CircularProgressIndicator()
-            } else {
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it; errorMessage = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Email address") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it; errorMessage = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Password") },
-                    singleLine = true,
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        TextButton(onClick = { showPassword = !showPassword }) {
-                            Text(if (showPassword) "Hide" else "Show")
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides direction,
+        LocalAppLanguage provides appLanguage
+    ) {
+        val activeSession = session
+        if (activeSession != null) {
+            Column(Modifier.fillMaxSize()) {
+                if (offlineMode || activeSession.isReadOnly) {
+                    val bg = if (activeSession.isReadOnly) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
+                    val fg = if (activeSession.isReadOnly) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bg)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val label = if (activeSession.isReadOnly) {
+                            L("Read-only plan: renew subscription to sync new changes.")
+                        } else {
+                            L("Offline mode · Using verified encrypted session")
                         }
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = fg)
                     }
-                )
-                Spacer(Modifier.height(16.dp))
-                errorMessage?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
                 }
-                Button(
-                    onClick = {
-                        busy = true
+                ClinicAppContent(
+                    onLogout = {
+                        val token = activeSession.accessToken
+                        scope.launch(Dispatchers.IO) {
+                            SupabaseMultiRoleAuth.signOutServerSide(token)
+                        }
+                        store.clear()
+                        session = null
+                        offlineMode = false
+                        ActiveCloudSession.current = null
+                        password = ""
                         errorMessage = null
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching { SupabaseMultiRoleAuth.signIn(email, password) }
-                            }
-                            result.onSuccess { verified ->
-                                store.save(verified)
-                                session = verified
-                                offlineMode = false
-                                ActiveCloudSession.current = verified
-                                password = ""
-                            }.onFailure {
-                                errorMessage = it.localizedMessage ?: "Sign-in failed. Check your connection and credentials."
-                            }
-                            busy = false
-                        }
-                    },
-                    enabled = email.isNotBlank() && password.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Sign in securely") }
+                    }
+                )
             }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "Offline-ready clinic workspace synced with your DentalClinics web portal. Public registration is disabled.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            return@CompositionLocalProvider
+        }
+
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 20.dp)
+                ) {
+                    listOf(
+                        AppLanguage.ENGLISH to "EN",
+                        AppLanguage.KURDISH to "کوردی",
+                        AppLanguage.ARABIC to "عربي"
+                    ).forEach { (choice, label) ->
+                        val selected = appLanguage == choice
+                        TextButton(
+                            onClick = {
+                                appLanguage = choice
+                                CurrentAppLanguage.save(context, choice)
+                            }
+                        ) {
+                            Text(
+                                label,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Text(
+                    L("DentalClinics"),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    L("Owner, Manager & Dentist Sign-In"),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(24.dp))
+                if (checkingSession || busy) {
+                    CircularProgressIndicator()
+                } else {
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it; errorMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(L("Email address")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; errorMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(L("Password")) },
+                        singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { showPassword = !showPassword }) {
+                                Text(L(if (showPassword) "Hide" else "Show"))
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    errorMessage?.let {
+                        Text(L(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    Button(
+                        onClick = {
+                            busy = true
+                            errorMessage = null
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching { SupabaseMultiRoleAuth.signIn(email, password) }
+                                }
+                                result.onSuccess { verified ->
+                                    store.save(verified)
+                                    session = verified
+                                    offlineMode = false
+                                    ActiveCloudSession.current = verified
+                                    password = ""
+                                }.onFailure {
+                                    errorMessage = it.localizedMessage ?: "Sign-in failed. Check your connection and credentials."
+                                }
+                                busy = false
+                            }
+                        },
+                        enabled = email.isNotBlank() && password.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(L("Sign in securely")) }
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    L("Offline-ready clinic workspace synced with your DentalClinics web portal. Public registration is disabled."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

@@ -75,17 +75,17 @@ internal fun ClinicSetupPage(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Welcome to DentalClinics", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text("Set up your clinic. The first account becomes its Manager.")
-        OutlinedTextField(clinicName, { clinicName = it }, label = { Text("Clinic name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text(L("Welcome to DentalClinics"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text(L("Set up your clinic. The first account becomes its Manager."))
+        OutlinedTextField(clinicName, { clinicName = it }, label = { Text(L("Clinic name")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         HorizontalDivider()
-        Text("Manager profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(ownerName, { ownerName = it }, label = { Text("Full name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(email, { email = it }, label = { Text("Email address") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(phone, { phone = it }, label = { Text("Phone number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(specialty, { specialty = it }, label = { Text("Professional title / specialty") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Text("This first setup stores a local profile only. Secure sign-in and multi-device cloud accounts will be connected in the authentication milestone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Text(L("Manager profile"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(ownerName, { ownerName = it }, label = { Text(L("Full name")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(email, { email = it }, label = { Text(L("Email address")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(phone, { phone = it }, label = { Text(L("Phone number")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(specialty, { specialty = it }, label = { Text(L("Professional title / specialty")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Text(L("This first setup stores a local profile only. Secure sign-in and multi-device cloud accounts will be connected in the authentication milestone."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        error?.let { Text(L(it), color = MaterialTheme.colorScheme.error) }
         Button(
             onClick = {
                 if (clinicName.isBlank() || ownerName.isBlank() || email.isBlank()) {
@@ -101,7 +101,7 @@ internal fun ClinicSetupPage(
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Create clinic and Manager") }
+        ) { Text(L("Create clinic and Manager")) }
     }
 }
 
@@ -119,40 +119,40 @@ internal fun ClinicAccountsPage(prefs: SharedPreferences) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Clinic accounts", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text(L("Clinic accounts"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Text(clinicName, style = MaterialTheme.typography.titleMedium)
-        Text("The Manager has full clinic access. Dentist accounts are individual profiles; secure authentication and server-side permissions are part of the cloud milestone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(L("The Manager has full clinic access. Dentist accounts are individual profiles; secure authentication and server-side permissions are part of the cloud milestone."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         accounts.forEach { account ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(account.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(if (account.role == "MANAGER") "Manager" else "Dentist")
+                    Text(L(if (account.role == "MANAGER") "Manager" else "Dentist"))
                     if (account.email.isNotBlank()) Text(account.email)
                     if (account.phone.isNotBlank()) Text(account.phone)
                     if (account.specialty.isNotBlank()) Text(account.specialty)
-                    Text(if (account.active) "Active profile" else "Inactive profile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text(L(if (account.active) "Active profile" else "Inactive profile"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     if (account.role != "MANAGER") {
                         TextButton(onClick = {
                             accounts = accounts.map { if (it.id == account.id) it.copy(active = !it.active) else it }
                             writeClinicAccounts(prefs, accounts)
-                        }) { Text(if (account.active) "Deactivate profile" else "Activate profile") }
+                        }) { Text(L(if (account.active) "Deactivate profile" else "Activate profile")) }
                     }
                 }
             }
         }
-        OutlinedButton(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("Add dentist account") }
+        OutlinedButton(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text(L("Add dentist account")) }
     }
 
     if (showAdd) {
         AlertDialog(
             onDismissRequest = { showAdd = false },
-            title = { Text("New dentist profile") },
+            title = { Text(L("New dentist profile")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Full name") }, singleLine = true)
-                    OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true)
-                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, singleLine = true)
-                    OutlinedTextField(specialty, { specialty = it }, label = { Text("Specialty") }, singleLine = true)
+                    OutlinedTextField(name, { name = it }, label = { Text(L("Full name")) }, singleLine = true)
+                    OutlinedTextField(email, { email = it }, label = { Text(L("Email")) }, singleLine = true)
+                    OutlinedTextField(phone, { phone = it }, label = { Text(L("Phone")) }, singleLine = true)
+                    OutlinedTextField(specialty, { specialty = it }, label = { Text(L("Specialty")) }, singleLine = true)
                 }
             },
             confirmButton = {
@@ -162,9 +162,9 @@ internal fun ClinicAccountsPage(prefs: SharedPreferences) {
                         writeClinicAccounts(prefs, accounts)
                         name = ""; email = ""; phone = ""; specialty = ""; showAdd = false
                     }
-                }) { Text("Save profile") }
+                }) { Text(L("Save profile")) }
             },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showAdd = false }) { Text(L("Cancel")) } }
         )
     }
 }

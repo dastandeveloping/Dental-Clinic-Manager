@@ -81,9 +81,10 @@ private fun ClinicApp() {
             }.getOrDefault(AppLanguage.ENGLISH)
         )
     }
+    CurrentAppLanguage.current = language
     fun changeAppLanguage(value: AppLanguage) {
         language = value
-        appSettings.edit().putString("app_language", value.name).apply()
+        CurrentAppLanguage.save(context, value)
     }
     var isDarkMode by remember { mutableStateOf(appSettings.getBoolean("dark_mode", false)) }
     fun changeThemeMode(value: Boolean) {
@@ -368,7 +369,7 @@ private fun ClinicApp() {
         },
         typography = Typography()
     ) {
-        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        CompositionLocalProvider(LocalLayoutDirection provides direction, LocalAppLanguage provides language) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
@@ -422,7 +423,7 @@ private fun ClinicApp() {
                                 selected = screen == route || (route == "more" && screen in setOf("payments", "media", "reports", "backup", "settings", "clinicAccounts")),
                                 onClick = { screen = route },
                                 icon = { Text(navSymbol(route)) },
-                                label = { Text(label, maxLines = 1) }
+                                label = { Text(L(label), maxLines = 1) }
                             )
                         }
                     }
@@ -459,6 +460,7 @@ private fun ClinicApp() {
                             onOpen = { selectedPatient = it; screen = "patientDetail" }
                         )
                         "patientDetail" -> selectedPatient?.let { patient ->
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalAppLanguage provides AppLanguage.ENGLISH) {
                             PatientProfilePage(
                                 s = strings,
                                 patient = patient,
@@ -498,6 +500,7 @@ private fun ClinicApp() {
                                 },
                                 onDeleteAttachment = { scope.launch { dao.deleteAttachment(it.id) } }
                             )
+                            }
                         }
                         "odontogram" -> selectedPatient?.let { patient ->
                             OdontogramPage(
@@ -571,8 +574,8 @@ private fun ClinicApp() {
     }
 
     importMessage?.let { message ->
-        AlertDialog(onDismissRequest = { importMessage = null }, title = { Text("Patient import") },
-            text = { Text(message) }, confirmButton = { TextButton(onClick = { importMessage = null }) { Text("OK") } })
+        AlertDialog(onDismissRequest = { importMessage = null }, title = { Text(L("Patient import")) },
+            text = { Text(message) }, confirmButton = { TextButton(onClick = { importMessage = null }) { Text(L("OK")) } })
     }
     importPreview?.let { preview ->
         val existingCodes = patients.map { it.code }.toSet()
@@ -580,14 +583,14 @@ private fun ClinicApp() {
         val duplicateCount = preview.size - newCount
         AlertDialog(
             onDismissRequest = { importPreview = null },
-            title = { Text("Preview patient import") },
+            title = { Text(L("Preview patient import")) },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("Found ${preview.size} valid patients.")
-                    Text("$newCount new · $duplicateCount duplicate codes")
+                    Text("${L("Patients")}: ${preview.size}")
+                    Text("+$newCount · $duplicateCount")
                     preview.take(20).forEach { Text("${it.code} · ${it.name}", style = MaterialTheme.typography.bodySmall) }
                     if (preview.size > 20) Text("And ${preview.size - 20} more…")
-                    Text("Existing patient codes will be skipped. Existing records will not be overwritten.", color = MaterialTheme.colorScheme.tertiary)
+                    Text(L("Existing patient codes will be skipped. Existing records will not be overwritten."), color = MaterialTheme.colorScheme.tertiary)
                 }
             },
             confirmButton = {
@@ -605,19 +608,19 @@ private fun ClinicApp() {
                         importPreview = null
                         importMessage = "Import complete: $added added, $skipped skipped."
                     }
-                }) { Text("Import new patients") }
+                }) { Text(L("Import new patients")) }
             },
-            dismissButton = { TextButton(onClick = { importPreview = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { importPreview = null }) { Text(L("Cancel")) } }
         )
     }
 
     if (showExitDialog) {
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
-            title = { Text("Exit Dental Clinic Manager?") },
-            text = { Text("Are you sure you want to close the app?") },
-            confirmButton = { TextButton(onClick = { showExitDialog = false; (context as? Activity)?.finish() }) { Text("Exit") } },
-            dismissButton = { TextButton(onClick = { showExitDialog = false }) { Text("Stay") } }
+            title = { Text(L("Exit Dental Clinic Manager?")) },
+            text = { Text(L("Are you sure you want to close the app?")) },
+            confirmButton = { TextButton(onClick = { showExitDialog = false; (context as? Activity)?.finish() }) { Text(L("Exit")) } },
+            dismissButton = { TextButton(onClick = { showExitDialog = false }) { Text(L("Stay")) } }
         )
     }
 
@@ -677,10 +680,10 @@ private fun ClinicApp() {
     patientSaveError?.let { errorMessage ->
         AlertDialog(
             onDismissRequest = { patientSaveError = null },
-            title = { Text("Patient could not be saved") },
-            text = { Text(errorMessage) },
+            title = { Text(L("Patient could not be saved")) },
+            text = { Text(L(errorMessage)) },
             confirmButton = {
-                TextButton(onClick = { patientSaveError = null }) { Text("OK") }
+                TextButton(onClick = { patientSaveError = null }) { Text(L("OK")) }
             }
         )
     }
@@ -811,9 +814,9 @@ private fun ClinicApp() {
     invoicePdfStatus?.let { message ->
         AlertDialog(
             onDismissRequest = { invoicePdfStatus = null },
-            title = { Text("Invoice") },
+            title = { Text(L("Invoice")) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { invoicePdfStatus = null }) { Text("OK") } }
+            confirmButton = { TextButton(onClick = { invoicePdfStatus = null }) { Text(L("OK")) } }
         )
     }
 
@@ -837,16 +840,16 @@ private fun PatientMediaExportPage(
     val photoCount = attachments.count { it.mimeType.startsWith("image/", true) }
     val videoCount = attachments.size - photoCount
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Patient Media Export", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text("Package all photos and videos attached to patient profiles into one ZIP, separated into folders by patient code.", color = MaterialTheme.colorScheme.onSurface)
+        Text(L("Patient Media Export"), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text(L("Package all photos and videos attached to patient profiles into one ZIP, separated into folders by patient code."), color = MaterialTheme.colorScheme.onSurface)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            MediaCountCard("Patients", grouped.size.toString(), Modifier.weight(1f))
-            MediaCountCard("Photos", photoCount.toString(), Modifier.weight(1f))
-            MediaCountCard("Videos", videoCount.toString(), Modifier.weight(1f))
+            MediaCountCard(L("Patients"), grouped.size.toString(), Modifier.weight(1f))
+            MediaCountCard(L("Photos"), photoCount.toString(), Modifier.weight(1f))
+            MediaCountCard(L("Videos"), videoCount.toString(), Modifier.weight(1f))
         }
-        if (attachments.isEmpty()) Text("No patient photos or videos are currently attached to patient profiles.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (attachments.isEmpty()) Text(L("No patient photos or videos are currently attached to patient profiles."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else {
-            Text("Included patient folders", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            Text(L("Included patient folders"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(grouped.entries.toList()) { entry ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -866,9 +869,9 @@ private fun PatientMediaExportPage(
             Text(if (busy) "Preparing archive…" else "Export All Patient Media (.ZIP)")
         }
         OutlinedButton(onClick = onOpen, enabled = status?.startsWith("Export complete") == true, modifier = Modifier.fillMaxWidth()) {
-            Text("Open Exported Media Archive")
+            Text(L("Open Exported Media Archive"))
         }
-        Text("Original attachments remain untouched. Files the app cannot read are skipped and counted.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(L("Original attachments remain untouched. Files the app cannot read are skipped and counted."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -1038,14 +1041,14 @@ private fun MorePage(
     onClinicAccounts: () -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("More", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text("Clinic tools and management", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ActionCard("Payments · read only", onPayments)
-        ActionCard("Service price list", onServicePrices)
-        ActionCard("Calculator", onCalculator)
-        ActionCard("Currency converter", onCurrencyConverter)
-        ActionCard("Patient Media Export", onMediaExport)
-        ActionCard("Clinic accounts & profiles", onClinicAccounts)
+        Text(L("More"), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text(L("Clinic tools and management"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ActionCard(L("Payments · read only"), onPayments)
+        ActionCard(L("Service price list"), onServicePrices)
+        ActionCard(L("Calculator"), onCalculator)
+        ActionCard(L("Currency converter"), onCurrencyConverter)
+        ActionCard(L("Patient Media Export"), onMediaExport)
+        ActionCard(L("Clinic accounts & profiles"), onClinicAccounts)
     }
 }
 
@@ -1057,10 +1060,10 @@ private fun InvoiceServicePage(
     onArchive: (InvoiceService) -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text("Service price list", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text("Prices are selectable while creating an invoice. Existing invoice prices remain unchanged.")
-        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("＋ Add service") }
-        if (services.isEmpty()) EmptyMessage("No active services yet. Add your first service.")
+        Text(L("Service price list"), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text(L("Prices are selectable while creating an invoice. Existing invoice prices remain unchanged."))
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text(L("＋ Add service")) }
+        if (services.isEmpty()) EmptyMessage(L("No active services yet. Add your first service."))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(services, key = { it.id }) { service ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -1068,8 +1071,8 @@ private fun InvoiceServicePage(
                         Text(service.name, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         Text("${service.standardPrice} ${service.currency}")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { onEdit(service) }) { Text("Edit") }
-                            TextButton(onClick = { onArchive(service) }) { Text("Archive", color = Color(0xFFB3261E)) }
+                            TextButton(onClick = { onEdit(service) }) { Text(L("Edit")) }
+                            TextButton(onClick = { onArchive(service) }) { Text(L("Archive"), color = Color(0xFFB3261E)) }
                         }
                     }
                 }
@@ -1092,15 +1095,15 @@ private fun InvoiceServiceDialog(
         title = { Text(if (initial == null) "Add service" else "Edit service") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Field("Service name", name) { name = it }
-                Field("Standard price", price) { price = it }
+                Field(L("Service name"), name) { name = it }
+                Field(L("Standard price"), price) { price = it }
                 var currencyExpanded by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(onClick = { currencyExpanded = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (currency == "USD") "USD · US Dollar ($)" else "IQD · Iraqi Dinar (د.ع)")
                     }
                     DropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
-                        DropdownMenuItem(text = { Text("IQD · Iraqi Dinar (د.ع)") }, onClick = { currency = "IQD"; currencyExpanded = false })
+                        DropdownMenuItem(text = { Text(L("IQD · Iraqi Dinar (د.ع)")) }, onClick = { currency = "IQD"; currencyExpanded = false })
                         DropdownMenuItem(text = { Text("USD · US Dollar ($)") }, onClick = { currency = "USD"; currencyExpanded = false })
                     }
                 }
@@ -1108,9 +1111,9 @@ private fun InvoiceServiceDialog(
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && (price.toDoubleOrNull() ?: 0.0) > 0 && currency.isNotBlank(),
-                onClick = { onSave(name.trim(), price.trim(), currency.trim().uppercase()) }) { Text("Save") }
+                onClick = { onSave(name.trim(), price.trim(), currency.trim().uppercase()) }) { Text(L("Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancel")) } }
     )
 }
 
@@ -1313,30 +1316,30 @@ private fun CurrencyConverterPage() {
     var converterTab by remember { mutableIntStateOf(0) }
     var iqdAmount by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Currency converter", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+        Text(L("Currency converter"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
         TabRow(selectedTabIndex = converterTab) {
             listOf("USD → IQD", "IQD → USD", "100 USD rate").forEachIndexed { index, label ->
                 Tab(selected = converterTab == index, onClick = { converterTab = index }, text = { Text(label, maxLines = 1) })
             }
         }
-        Text("Set the market rate in the third tab. Conversions use that rate.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(L("Set the market rate in the third tab. Conversions use that rate."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         when (converterTab) {
             0 -> {
-                Field("Amount in USD", usd) { usd = it }
+                Field(L("Amount in USD"), usd) { usd = it }
                 val baseRate = rate.toDoubleOrNull() ?: 0.0
                 val converted = (usd.toDoubleOrNull() ?: 0.0) * baseRate / 100.0
-                Text("IQD result: " + "%,.0f".format(Locale.US, converted), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("Based on 100 USD = " + "%,.0f IQD".format(Locale.US, baseRate), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(L("IQD result: ") + "%,.0f".format(Locale.US, converted), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text(L("Based on 100 USD = ") + "%,.0f IQD".format(Locale.US, baseRate), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             1 -> {
-                Field("Amount in IQD", iqdAmount) { iqdAmount = it }
+                Field(L("Amount in IQD"), iqdAmount) { iqdAmount = it }
                 val baseRate = rate.toDoubleOrNull() ?: 0.0
                 val converted = if (baseRate > 0.0) (iqdAmount.toDoubleOrNull() ?: 0.0) * 100.0 / baseRate else 0.0
-                Text("USD result: " + "%.2f".format(Locale.US, converted), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text(L("USD result: ") + "%.2f".format(Locale.US, converted), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
             else -> {
-                Field("100 USD equals how many IQD?", rate) { rate = it }
-                Text("Current rate: 100 USD = " + "%,.0f IQD".format(Locale.US, rate.toDoubleOrNull() ?: 0.0), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Field(L("100 USD equals how many IQD?"), rate) { rate = it }
+                Text(L("Current rate: 100 USD = ") + "%,.0f IQD".format(Locale.US, rate.toDoubleOrNull() ?: 0.0), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
         }
     }
@@ -1376,11 +1379,11 @@ private fun Dashboard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Welcome back", color = MaterialTheme.colorScheme.secondary,
+                Text(L("Welcome back"), color = MaterialTheme.colorScheme.secondary,
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 Text(strings("home"), style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
-                Text(todayLabel, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(localizeMonthYear(todayLabel, LocalAppLanguage.current), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
             }
             Surface(
@@ -1405,12 +1408,12 @@ private fun Dashboard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Your clinic at a glance", color = MaterialTheme.colorScheme.onPrimary,
+                    Text(L("Your clinic at a glance"), color = MaterialTheme.colorScheme.onPrimary,
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Keep patient care and today's schedule organised.",
+                    Text(L("Keep patient care and today's schedule organised."),
                         color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f),
                         style = MaterialTheme.typography.bodySmall)
-                    Text("CLINIC OVERVIEW", color = MaterialTheme.colorScheme.onPrimary,
+                    Text(L("CLINIC OVERVIEW"), color = MaterialTheme.colorScheme.onPrimary,
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
                 Text("✦", color = MaterialTheme.colorScheme.secondary,
@@ -1419,11 +1422,11 @@ private fun Dashboard(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            StatCard("Patients", patientsCount.toString(), Modifier.weight(1f))
-            StatCard("Appointments", appointmentsCount.toString(), Modifier.weight(1f))
+            StatCard(L("Patients"), patientsCount.toString(), Modifier.weight(1f))
+            StatCard(L("Appointments"), appointmentsCount.toString(), Modifier.weight(1f))
         }
 
-        Text("Quick actions", fontWeight = FontWeight.Bold,
+        Text(L("Quick actions"), fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
             style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1431,19 +1434,19 @@ private fun Dashboard(
                 onClick = onAddPatient,
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                 shape = RoundedCornerShape(15.dp)
-            ) { Text("＋  Patient") }
+            ) { Text(L("＋  Patient")) }
             OutlinedButton(
                 onClick = onAddAppointment,
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                 shape = RoundedCornerShape(15.dp)
-            ) { Text("＋  Appointment") }
+            ) { Text(L("＋  Appointment")) }
         }
 
-        Text("Clinic workspace", fontWeight = FontWeight.Bold,
+        Text(L("Clinic workspace"), fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
             style = MaterialTheme.typography.titleMedium)
-        ActionCard("👥   View patients", onPatients)
-        ActionCard("▦   View appointments", onAppointments)
+        ActionCard(L("👥   View patients"), onPatients)
+        ActionCard(L("▦   View appointments"), onAppointments)
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -1460,7 +1463,7 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
         Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.bodySmall,
+            Text(L(label), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
         }
     }
@@ -1503,29 +1506,29 @@ private fun PatientPage(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageHeader(strings("patients"), strings("addPatient"), onAdd)
-        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("📂  Import Patient Data (JSON)") }
+        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text(L("📂  Import Patient Data (JSON)")) }
         OutlinedTextField(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, placeholder = { Text("Search patients") },
+            singleLine = true, placeholder = { Text(L("Search patients")) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") }
         )
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                Text("Sort")
+                Text(L("Sort"))
                 Spacer(Modifier.width(4.dp))
                 Text("▾")
             }
             DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                DropdownMenuItem(text = { Text("A to Z") }, onClick = { sortMode = "name_asc"; sortMenuExpanded = false })
-                DropdownMenuItem(text = { Text("Z to A") }, onClick = { sortMode = "name_desc"; sortMenuExpanded = false })
-                DropdownMenuItem(text = { Text("Code Ascending") }, onClick = { sortMode = "code_asc"; sortMenuExpanded = false })
-                DropdownMenuItem(text = { Text("Code Descending") }, onClick = { sortMode = "code_desc"; sortMenuExpanded = false })
-                DropdownMenuItem(text = { Text("Date Modified") }, onClick = { sortMode = "modified"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text(L("A to Z")) }, onClick = { sortMode = "name_asc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text(L("Z to A")) }, onClick = { sortMode = "name_desc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text(L("Code Ascending")) }, onClick = { sortMode = "code_asc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text(L("Code Descending")) }, onClick = { sortMode = "code_desc"; sortMenuExpanded = false })
+                DropdownMenuItem(text = { Text(L("Date Modified")) }, onClick = { sortMode = "modified"; sortMenuExpanded = false })
             }
         }
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(listOf("All") + categories) { category ->
-                FilterChip(selected = selectedCategory == category, onClick = { selectedCategory = category }, label = { Text(category) })
+                FilterChip(selected = selectedCategory == category, onClick = { selectedCategory = category }, label = { Text(L(category)) })
             }
         }
         val filtered = patients.filter { patient ->
@@ -1601,7 +1604,7 @@ private fun PatientProfilePage(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("← ${s("patients")}") }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(patient.code, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold); TextButton(onClick = onEditPatient) { Text("Edit") } }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(patient.code, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold); TextButton(onClick = onEditPatient) { Text(L("Edit")) } }
             }
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
@@ -1740,7 +1743,7 @@ private fun PatientProfilePage(
                     TextButton(onClick = { onOpenAttachment(file) }, modifier = Modifier.weight(1f)) {
                         Text(file.displayName, maxLines = 2)
                     }
-                    TextButton(onClick = { onDeleteAttachment(file) }) { Text("Delete", color = Color(0xFFB3261E)) }
+                    TextButton(onClick = { onDeleteAttachment(file) }) { Text(L("Delete"), color = Color(0xFFB3261E)) }
                 }
             }
         } }
@@ -1766,27 +1769,27 @@ private fun OdontogramPage(
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onBack) { Text("← Patient") }
+                TextButton(onClick = onBack) { Text(L("← Patient")) }
                 Text(patient.code, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
             }
-            Text("Dental chart · ${patient.name}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Select a tooth, surface and condition, then save the finding.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${L("Dental Clinic Manager")} · ${patient.name}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(L("Select a tooth, surface and condition, then save the finding."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        item { Text("Permanent teeth", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+        item { Text(L("Permanent teeth"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         item { ToothRow(permanentUpper, selectedTooth) { selectedTooth = it } }
         item { ToothRow(permanentLower, selectedTooth) { selectedTooth = it } }
-        item { Text("Primary teeth", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+        item { Text(L("Primary teeth"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         item { ToothRow(primaryUpper, selectedTooth) { selectedTooth = it } }
         item { ToothRow(primaryLower, selectedTooth) { selectedTooth = it } }
         item {
             ProfileSection("Record finding · Tooth $selectedTooth") {
-                Text("Surface")
+                Text(L("Surface"))
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf("Whole tooth", "M", "D", "B", "L", "O/I").forEach { value ->
                         FilterChip(selected = selectedSurface == value, onClick = { selectedSurface = value }, label = { Text(value) })
                     }
                 }
-                Text("Condition")
+                Text(L("Condition"))
                 Column {
                     listOf("Healthy", "Caries", "Restoration", "Missing", "Crown", "Root canal", "Planned treatment", "Completed treatment").chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1796,19 +1799,19 @@ private fun OdontogramPage(
                         }
                     }
                 }
-                Button(onClick = { onSave(selectedTooth, selectedSurface, condition) }, modifier = Modifier.fillMaxWidth()) { Text("Save tooth finding") }
+                Button(onClick = { onSave(selectedTooth, selectedSurface, condition) }, modifier = Modifier.fillMaxWidth()) { Text(L("Save tooth finding")) }
             }
         }
         item { ProfileSection("Saved findings (${entries.size})") {
-            if (entries.isEmpty()) Text("No findings saved yet.")
+            if (entries.isEmpty()) Text(L("No findings saved yet."))
             entries.forEach { entry ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("${entry.toothNumber} · ${entry.surface}: ${entry.condition}", modifier = Modifier.weight(1f))
-                    TextButton(onClick = { onDelete(entry) }) { Text("Delete") }
+                    Text("${entry.toothNumber} · ${L(entry.surface)}: ${L(entry.condition)}", modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onDelete(entry) }) { Text(L("Delete")) }
                 }
             }
         } }
-        item { Text("Clinical documentation aid only. Confirm findings clinically before treatment.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        item { Text(L("Clinical documentation aid only. Confirm findings clinically before treatment."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -1895,11 +1898,11 @@ private fun AppointmentPage(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
-                Text("Appointments", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text("Manage your daily schedule", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                Text(L("Appointments"), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text(L("Manage your daily schedule"), color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
             }
             Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
-                Text("＋  New appointment")
+                Text(L("＋  New appointment"))
             }
         }
 
@@ -1942,7 +1945,7 @@ private fun AppointmentPage(
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            placeholder = { Text("Search name, patient code or treatment") },
+            placeholder = { Text(L("Search name, patient code or treatment")) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search appointments") },
             shape = RoundedCornerShape(12.dp)
         )
@@ -1956,14 +1959,14 @@ private fun AppointmentPage(
             Column(Modifier.weight(1f)) {
                 Text(if (selectedDate == today) "Today" else selectedDate,
                     color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text("${dateAppointments.size} appointments",
+                Text("${dateAppointments.size} ${L("Appointments")}",
                     color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
             }
             OutlinedButton(
                 onClick = { showAppointmentDatePicker = true },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text("▦  Choose date")
+                Text(L("▦  Choose date"))
             }
         }
 
@@ -1974,7 +1977,7 @@ private fun AppointmentPage(
                     set(java.util.Calendar.MONTH, displayedMonth)
                     set(java.util.Calendar.DAY_OF_MONTH, 1)
                 }
-                SimpleDateFormat("MMMM yyyy", Locale.US).format(monthCalendar.time)
+                localizeMonthYear(SimpleDateFormat("MMMM yyyy", Locale.US).format(monthCalendar.time), LocalAppLanguage.current)
             }
             val firstWeekday = remember(displayedYear, displayedMonth) {
                 java.util.Calendar.getInstance().apply {
@@ -2008,7 +2011,7 @@ private fun AppointmentPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(monthLabel, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(localizeMonthYear(monthLabel, LocalAppLanguage.current), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(onClick = {
                                 val c = java.util.Calendar.getInstance().apply {
@@ -2038,14 +2041,14 @@ private fun AppointmentPage(
                                     view = datePickerReturnView
                                     returnAfterDatePick = false
                                 }
-                            }) { Text("Today", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
+                            }) { Text(L("Today"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { weekday ->
-                            Text(weekday, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            Text(L(weekday), modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                         }
                     }
@@ -2085,7 +2088,7 @@ private fun AppointmentPage(
                                         Text(day.toString(), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                                         if (dayItems.isNotEmpty()) {
-                                            Text("${dayItems.size} appt", color = MaterialTheme.colorScheme.secondary,
+                                            Text("${dayItems.size}", color = MaterialTheme.colorScheme.secondary,
                                                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                             dayItems.take(2).forEach { appt ->
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2105,7 +2108,7 @@ private fun AppointmentPage(
                     }
                 }
                 item {
-                    Text("Appointments on $selectedDate · ${dateAppointments.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("${L("Appointments")} $selectedDate · ${dateAppointments.size}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
                 if (dateAppointments.isEmpty()) {
                     item {
@@ -2186,18 +2189,18 @@ private fun AppointmentPage(
                             TextButton(onClick = {
                                 pendingFollowUps.remove(raw)
                                 messagePrefs.edit().putStringSet("pending_followups", pendingFollowUps.toSet()).apply()
-                            }) { Text("Mark replied") }
+                            }) { Text(L("Mark replied")) }
                             TextButton(onClick = {
                                 val number = toIraqiWhatsAppNumber(messagePrefs.getString("dentist_whatsapp", "") ?: "")
                                 val text = "Follow-up needed: ${item.optString("patientName")} has not replied to the appointment reminder for ${item.optString("appointmentDate")} at ${item.optString("appointmentTime")}."
                                 val uri = Uri.parse("https://wa.me/${number.filter { it.isDigit() }}?text=" + Uri.encode(text))
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                            }) { Text("WhatsApp me") }
+                            }) { Text(L("WhatsApp me")) }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { }) { Text(L("Close")) } }
         )
     }
 
@@ -2209,16 +2212,16 @@ private fun AppointmentPage(
             title = { Text("Message ${appointment.patientName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("Choose messaging app")
+                    Text(L("Choose messaging app"))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = messageChannel == "WhatsApp", onClick = { messageChannel = "WhatsApp" }, label = { Text("WhatsApp") })
-                        FilterChip(selected = messageChannel == "Viber", onClick = { messageChannel = "Viber" }, label = { Text("Viber") })
+                        FilterChip(selected = messageChannel == "WhatsApp", onClick = { messageChannel = "WhatsApp" }, label = { Text(L("WhatsApp")) })
+                        FilterChip(selected = messageChannel == "Viber", onClick = { messageChannel = "Viber" }, label = { Text(L("Viber")) })
                     }
                     Text("Patient phone: ${patientPhone.ifBlank { "Not registered" }}", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(value = messageDraft, onValueChange = { messageDraft = it }, label = { Text("Custom message") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
-                    OutlinedTextField(value = followUpHours, onValueChange = { followUpHours = it.filter(Char::isDigit).take(3) }, label = { Text("Remind me after (hours)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(value = dentistWhatsApp, onValueChange = { dentistWhatsApp = it }, label = { Text("Your WhatsApp number (with country code)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                    Text("After sending, return here and tap “I sent it” to start the no-reply timer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    OutlinedTextField(value = messageDraft, onValueChange = { messageDraft = it }, label = { Text(L("Custom message")) }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
+                    OutlinedTextField(value = followUpHours, onValueChange = { followUpHours = it.filter(Char::isDigit).take(3) }, label = { Text(L("Remind me after (hours)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(value = dentistWhatsApp, onValueChange = { dentistWhatsApp = it }, label = { Text(L("Your WhatsApp number (with country code)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    Text(L("After sending, return here and tap “I sent it” to start the no-reply timer."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                 }
             },
             confirmButton = {
@@ -2230,13 +2233,13 @@ private fun AppointmentPage(
                             if (messageChannel == "WhatsApp") {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=" + Uri.encode(messageDraft)))
                                 runCatching { context.startActivity(intent) }.onFailure {
-                                    android.widget.Toast.makeText(context, "Could not open WhatsApp. Check that it is installed and the phone number is valid.", android.widget.Toast.LENGTH_LONG).show()
+                                    android.widget.Toast.makeText(context, lStr("Could not open WhatsApp. Check the phone number and app installation."), android.widget.Toast.LENGTH_LONG).show()
                                 }
                             } else {
                                 openViberChat(context, patientPhone, messageDraft)
                             }
                         }
-                    }) { Text("Open $messageChannel") }
+                    }) { Text("${L(messageChannel)}") }
                     TextButton(onClick = {
                         val hours = followUpHours.toLongOrNull()?.coerceIn(1, 720) ?: 24L
                         val dueAt = System.currentTimeMillis() + hours * 60L * 60L * 1000L
@@ -2250,10 +2253,10 @@ private fun AppointmentPage(
                         pendingFollowUps.add(record)
                         messagePrefs.edit().putStringSet("pending_followups", pendingFollowUps.toSet()).putString("dentist_whatsapp", dentistWhatsApp).apply()
                         messageAppointment = null
-                    }) { Text("I sent it · Start follow-up") }
+                    }) { Text(L("I sent it · Start follow-up")) }
                 }
             },
-            dismissButton = { TextButton(onClick = { messageAppointment = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { messageAppointment = null }) { Text(L("Cancel")) } }
         )
     }
 
@@ -2284,10 +2287,10 @@ private fun AppointmentPage(
                         displayedMonth = utcCalendar.get(java.util.Calendar.MONTH)
                     }
                     showAppointmentDatePicker = false
-                }) { Text("Show appointments") }
+                }) { Text(L("Show appointments")) }
             },
             dismissButton = {
-                TextButton(onClick = { showAppointmentDatePicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showAppointmentDatePicker = false }) { Text(L("Cancel")) }
             }
         ) {
             DatePicker(state = pickerState)
@@ -2328,10 +2331,10 @@ private fun AppointmentPage(
                         Column(Modifier.weight(1f)) {
                             Text(previewDate, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleLarge)
-                            Text("${previewAppointments.size} appointments", color = MaterialTheme.colorScheme.secondary,
+                            Text("${previewAppointments.size} ${L("Appointments")}", color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.SemiBold)
                         }
-                        TextButton(onClick = { expandedDate = null }) { Text("Close") }
+                        TextButton(onClick = { expandedDate = null }) { Text(L("Close")) }
                     }
                     if (previewAppointments.isEmpty()) {
                         EmptyMessage(if (query.isBlank()) "No appointments for this day." else "No matching appointments.")
@@ -2413,15 +2416,15 @@ private fun AppointmentCard(
             patient?.phone?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone") }
             patient?.phone2?.takeIf { it.isNotBlank() }?.let { CopyablePhone(it, "Phone 2") }
             if (appointment.reason.isNotBlank()) {
-                Text("Treatment: ${appointment.reason}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                Text("${L("Treatment plans")}: ${appointment.reason}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
             }
             if (appointment.performedToday.isNotBlank()) {
-                Text("Done today: ${appointment.performedToday}", style = MaterialTheme.typography.bodySmall)
+                Text("${L("Treatment performed today")}: ${appointment.performedToday}", style = MaterialTheme.typography.bodySmall)
             }
             if (appointment.nextVisitPlan.isNotBlank()) {
-                Text("Next visit: ${appointment.nextVisitPlan}", style = MaterialTheme.typography.bodySmall)
+                Text("${L("Plan for next appointment")}: ${appointment.nextVisitPlan}", style = MaterialTheme.typography.bodySmall)
             }
-            Text("Status: ${statusLabel(s, appointment.status)}",
+            Text("${L("Status")}: ${statusLabel(s, appointment.status)}",
                 color = if (appointment.status == "Completed") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold)
             Row(
@@ -2466,7 +2469,7 @@ private fun AppointmentCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedButton(onClick = { onMessage(appointment) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
-                    Text("✉ Message", maxLines = 1)
+                    Text(L("✉ Message"), maxLines = 1)
                 }
                 if (appointment.status != "Completed") {
                     TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
@@ -2477,13 +2480,13 @@ private fun AppointmentCard(
                 }
                 if (confirmDelete) AlertDialog(
                     onDismissRequest = { confirmDelete = false },
-                    title = { Text("Delete appointment?") },
-                    text = { Text("This appointment will be removed. Continue?") },
+                    title = { Text(L("Delete appointment?")) },
+                    text = { Text(L("This appointment will be removed. Continue?")) },
                     confirmButton = {
-                        TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text("Delete") }
+                        TextButton(onClick = { confirmDelete = false; onDelete(appointment) }) { Text(L("Delete")) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                        TextButton(onClick = { confirmDelete = false }) { Text(L("Cancel")) }
                     }
                 )
             }
@@ -2501,10 +2504,10 @@ private fun PaymentPage(s: (String) -> String, payments: List<Payment>) {
     }.sortedByDescending { it.date }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(s("payments"), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text("Payment history · read only", color = MaterialTheme.colorScheme.tertiary)
-        DatePickerField("From", fromDate) { fromDate = it }
-        DatePickerField("To", toDate) { toDate = it }
-        TextButton(onClick = { fromDate = ""; toDate = "" }) { Text("Clear date filter") }
+        Text(L("Payment history · read only"), color = MaterialTheme.colorScheme.tertiary)
+        DatePickerField(L("From"), fromDate) { fromDate = it }
+        DatePickerField(L("To"), toDate) { toDate = it }
+        TextButton(onClick = { fromDate = ""; toDate = "" }) { Text(L("Clear date filter")) }
         if (filtered.isEmpty()) EmptyMessage(s("emptyPayments"))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { item ->
@@ -2528,8 +2531,8 @@ private fun InvoicePage(
     onAdd: () -> Unit,
     onAddPayment: (Invoice) -> Unit
 ) {
-    PageHeader("Invoices", "Create invoice", onAdd)
-    if (invoices.isEmpty()) EmptyMessage("No invoices yet")
+    PageHeader(L("Invoices"), "Create invoice", onAdd)
+    if (invoices.isEmpty()) EmptyMessage(L("No invoices yet"))
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(invoices, key = { it.id }) { invoice ->
             val paid = payments.filter { it.invoiceId == invoice.id }.sumOf { it.amount.toDoubleOrNull() ?: 0.0 }
@@ -2541,12 +2544,12 @@ private fun InvoicePage(
                     Text(invoice.invoiceNumber, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(invoice.patientName + " · " + invoice.patientCode)
                     Text(invoice.serviceDescription)
-                    Text("Date: ${invoice.date}")
-                    Text("Total: ${invoice.totalAmount} ${invoice.currency}")
-                    Text("Paid: ${"%.2f".format(Locale.US, paid)} ${invoice.currency}")
+                    Text("${L("Invoice date")}: ${invoice.date}")
+                    Text("${L("Price")}: ${invoice.totalAmount} ${invoice.currency}")
+                    Text("${L("PAID")}: ${"%.2f".format(Locale.US, paid)} ${invoice.currency}")
                     Text("Remaining: ${"%.2f".format(Locale.US, remaining)} ${invoice.currency}", color = if (isPaid) Color(0xFF167447) else Color(0xFFB3261E), fontWeight = FontWeight.Bold)
-                    Text(if (isPaid) "PAID" else "UNPAID", color = if (isPaid) Color(0xFF167447) else Color(0xFFB3261E), fontWeight = FontWeight.Bold)
-                    if (!isPaid) Button(onClick = { onAddPayment(invoice) }) { Text("Record payment / issue receipt") }
+                    Text(L(if (isPaid) "PAID" else "UNPAID"), color = if (isPaid) Color(0xFF167447) else Color(0xFFB3261E), fontWeight = FontWeight.Bold)
+                    if (!isPaid) Button(onClick = { onAddPayment(invoice) }) { Text(L("Record payment / issue receipt")) }
                     payments.filter { it.invoiceId == invoice.id }.forEach { payment ->
                         Text("Receipt ${payment.receiptNumber}: ${payment.amount} ${payment.currency} · ${payment.date}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -2629,13 +2632,13 @@ private fun InvoiceDialog(
     val validLines = lines.filter { it.serviceName.isNotBlank() && (it.price.toDoubleOrNull() ?: 0.0) > 0 && it.currency.isNotBlank() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create multi-service invoice") },
+        title = { Text(L("Create multi-service invoice")) },
         text = {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text("Patient", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(L("Patient"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 var patientMenu by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(onClick = { patientMenu = true }, modifier = Modifier.fillMaxWidth(), enabled = patients.isNotEmpty()) {
@@ -2650,18 +2653,18 @@ private fun InvoiceDialog(
                         }
                     }
                 }
-                Text("Service line items", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text(L("Service line items"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 lines.forEachIndexed { index, line ->
                     var catalogueExpanded by remember(index) { mutableStateOf(false) }
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Service ${index + 1}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                if (lines.size > 1) TextButton(onClick = { lines.removeAt(index) }) { Text("Remove", color = Color(0xFFB3261E)) }
+                                Text("${L("Service name")} ${index + 1}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                if (lines.size > 1) TextButton(onClick = { lines.removeAt(index) }) { Text(L("Remove"), color = Color(0xFFB3261E)) }
                             }
                             if (services.isNotEmpty()) {
                                 Box {
-                                    OutlinedButton(onClick = { catalogueExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose from price list") }
+                                    OutlinedButton(onClick = { catalogueExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(L("Choose from price list")) }
                                     DropdownMenu(expanded = catalogueExpanded, onDismissRequest = { catalogueExpanded = false }) {
                                         services.forEach { service ->
                                             DropdownMenuItem(
@@ -2679,19 +2682,19 @@ private fun InvoiceDialog(
                                     }
                                 }
                             }
-                            Field("Service / treatment", line.serviceName) { lines[index] = lines[index].copy(serviceName = it) }
-                            DatePickerField("Service date", line.serviceDate) { lines[index] = lines[index].copy(serviceDate = it) }
-                            Field("Tooth reference (optional)", line.toothReference) { lines[index] = lines[index].copy(toothReference = it) }
-                            Field("Status (e.g. Planned / Completed)", line.status) { lines[index] = lines[index].copy(status = it) }
+                            Field(L("Service / treatment"), line.serviceName) { lines[index] = lines[index].copy(serviceName = it) }
+                            DatePickerField(L("Service date"), line.serviceDate) { lines[index] = lines[index].copy(serviceDate = it) }
+                            Field(L("Tooth reference (optional)"), line.toothReference) { lines[index] = lines[index].copy(toothReference = it) }
+                            Field(L("Status (e.g. Planned / Completed)"), line.status) { lines[index] = lines[index].copy(status = it) }
                             var currencyExpanded by remember(index) { mutableStateOf(false) }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { Field("Price", line.price) { lines[index] = lines[index].copy(price = it) } }
+                                Box(Modifier.weight(1f)) { Field(L("Price"), line.price) { lines[index] = lines[index].copy(price = it) } }
                                 Box(Modifier.weight(1f)) {
                                     OutlinedButton(onClick = { currencyExpanded = true }, modifier = Modifier.fillMaxWidth()) {
                                         Text(if (line.currency == "USD") "USD · $" else "IQD · د.ع")
                                     }
                                     DropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
-                                        DropdownMenuItem(text = { Text("IQD · Iraqi Dinar (د.ع)") }, onClick = {
+                                        DropdownMenuItem(text = { Text(L("IQD · Iraqi Dinar (د.ع)")) }, onClick = {
                                             lines[index] = lines[index].copy(currency = "IQD"); currencyExpanded = false
                                         })
                                         DropdownMenuItem(text = { Text("USD · US Dollar ($)") }, onClick = {
@@ -2701,22 +2704,22 @@ private fun InvoiceDialog(
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Discount", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(L("Discount"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 TextButton(onClick = {
                                     lines[index] = lines[index].copy(discountType = if (line.discountType == "PERCENT") "FIXED" else "PERCENT")
                                 }) { Text(if (line.discountType == "PERCENT") "Percent %" else if (line.discountType == "FIXED") "Fixed amount" else "No discount") }
                                 Box(Modifier.weight(1f)) {
-                                    Field("Discount value", line.discountValue) { lines[index] = lines[index].copy(discountValue = it) }
+                                    Field(L("Discount value"), line.discountValue) { lines[index] = lines[index].copy(discountValue = it) }
                                 }
                             }
                         }
                     }
                 }
                 OutlinedButton(onClick = { lines.add(InvoiceDraftLine(serviceDate = today)) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("＋ Add another service")
+                    Text(L("＋ Add another service"))
                 }
-                Field("Invoice discount (%) applied separately per currency", invoiceDiscount) { invoiceDiscount = it }
-                Text("Preview (separate currencies)", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Field(L("Invoice discount (%) applied separately per currency"), invoiceDiscount) { invoiceDiscount = it }
+                Text(L("Preview (separate currencies)"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 validLines.groupBy { it.currency.uppercase() }.forEach { (currency, currencyLines) ->
                     val subtotal = currencyLines.sumOf { row ->
                         val base = row.price.toDoubleOrNull() ?: 0.0
@@ -2730,19 +2733,19 @@ private fun InvoiceDialog(
                     val total = subtotal * (1.0 - discountPercent / 100.0)
                     Text("${currency}: ${"%.2f".format(Locale.US, subtotal)} − invoice discount = ${"%.2f".format(Locale.US, total)}", fontWeight = FontWeight.SemiBold)
                 }
-                DatePickerField("Invoice date", invoiceDate) { invoiceDate = it }
-                Field("Invoice notes", note) { note = it }
-                if (patients.isEmpty()) Text("Add a patient before creating an invoice.", color = Color(0xFFB3261E))
-                if (validLines.size != lines.size) Text("Complete each service name, positive price and currency before saving.", color = Color(0xFFB3261E))
+                DatePickerField(L("Invoice date"), invoiceDate) { invoiceDate = it }
+                Field(L("Invoice notes"), note) { note = it }
+                if (patients.isEmpty()) Text(L("Add a patient before creating an invoice."), color = Color(0xFFB3261E))
+                if (validLines.size != lines.size) Text(L("Complete each service name, positive price and currency before saving."), color = Color(0xFFB3261E))
             }
         },
         confirmButton = {
             TextButton(
                 enabled = patient != null && validLines.isNotEmpty() && validLines.size == lines.size && invoiceDate.isNotBlank(),
                 onClick = { patient?.let { onSave(it, validLines, invoiceDate, note, discountPercent) } }
-            ) { Text("Save invoice") }
+            ) { Text(L("Save invoice")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancel")) } }
     )
 }
 
@@ -2764,11 +2767,11 @@ private fun InvoicePaymentDialog(
     val outstanding = balances[currency] ?: 0.0
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record installment · ${invoice.invoiceNumber}") },
+        title = { Text("${L("Record payment / issue receipt")} · ${invoice.invoiceNumber}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("${invoice.patientName} · ${invoice.patientCode}")
-                Text("Choose the currency being paid:")
+                Text(L("Choose the currency being paid:"))
                 Box {
                     OutlinedButton(onClick = { currencyExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(currency) }
                     DropdownMenu(expanded = currencyExpanded, onDismissRequest = { currencyExpanded = false }) {
@@ -2778,9 +2781,9 @@ private fun InvoicePaymentDialog(
                     }
                 }
                 Text("Outstanding: ${"%.2f".format(Locale.US, outstanding)} ${currency}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Field("Payment amount", amount) { amount = it }
-                DatePickerField("Payment date", date) { date = it }
-                Field("Payment note / method", note) { note = it }
+                Field(L("Payment amount"), amount) { amount = it }
+                DatePickerField(L("Payment date"), date) { date = it }
+                Field(L("Payment note / method"), note) { note = it }
                 balances.forEach { (code, value) ->
                     Text("${code}: ${"%.2f".format(Locale.US, value)} remaining", style = MaterialTheme.typography.bodySmall)
                 }
@@ -2791,9 +2794,9 @@ private fun InvoicePaymentDialog(
                 enabled = outstanding > 0.000001 && (amount.toDoubleOrNull() ?: 0.0) > 0 &&
                     (amount.toDoubleOrNull() ?: 0.0) <= outstanding + 0.000001 && date.isNotBlank(),
                 onClick = { onSave(amount, currency, date, note) }
-            ) { Text("Save installment / receipt") }
+            ) { Text(L("Save installment / receipt")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancel")) } }
     )
 }
 
@@ -2820,7 +2823,7 @@ private fun TreatmentPage(s: (String) -> String, treatments: List<Treatment>, on
 @Composable
 private fun PageHeader(title: String, action: String, onAdd: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text(L(title), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("+") }
     }
     Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
@@ -2842,7 +2845,7 @@ private fun statusLabel(s: (String) -> String, status: String) = when (status) {
 @Composable
 private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Gender *", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        Text(L("Gender *"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Male", "Female").forEach { option ->
                 val selected = value == option
@@ -2872,7 +2875,7 @@ private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
                             style = MaterialTheme.typography.titleMedium)
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text(option, color = genderColor, fontWeight = FontWeight.SemiBold)
+                    Text(L(option), color = genderColor, fontWeight = FontWeight.SemiBold)
                     if (selected) {
                         Spacer(Modifier.weight(1f))
                         Text("✓", color = genderColor, fontWeight = FontWeight.Bold)
@@ -2886,7 +2889,7 @@ private fun GenderSelector(value: String, onValueChange: (String) -> Unit) {
 @Composable
 private fun PreferredLanguageSelector(value: String, onValueChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Patient WhatsApp language *", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        Text(L("Patient WhatsApp language *"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 Triple("Ku", "Kurdish", Color(0xFF16834A)),
@@ -2937,34 +2940,34 @@ private fun EditPatientDialog(
     var customInput by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(patient.medicalHistory) }
     var notes by remember { mutableStateOf(patient.notes) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Edit patient · ${patient.code}") },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("${L("Edit")} · ${patient.code}") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Field("First name *", first) { first = it }
-                Field("Middle name", middle) { middle = it }
-                Field("Last name *", last) { last = it }
-                Field("Primary phone", phone) { phone = it }
-                Field("Secondary phone", phone2) { phone2 = it }
-                DatePickerField(label = "Date of birth", value = dob, onValueChange = { dob = it })
+                Field(L("First name *"), first) { first = it }
+                Field(L("Middle name"), middle) { middle = it }
+                Field(L("Last name *"), last) { last = it }
+                Field(L("Primary phone"), phone) { phone = it }
+                Field(L("Secondary phone"), phone2) { phone2 = it }
+                DatePickerField(label = L("Date of birth"), value = dob, onValueChange = { dob = it })
                 GenderSelector(value = gender, onValueChange = { gender = it })
                 PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })
-                Text("Treatment categories", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text(L("Treatment categories"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 categories.forEach { category -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = category in selected, onCheckedChange = { checked -> selected = if (checked) selected + category else selected - category })
-                    Text(category)
+                    Text(L(category))
                 } }
                 custom.forEach { Text("✓ $it", color = MaterialTheme.colorScheme.secondary) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = customInput, onValueChange = { customInput = it }, label = { Text("Custom category") }, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { val v = customInput.trim(); if (v.isNotBlank() && (categories + custom).none { it.equals(v, true) }) custom = custom + v; customInput = "" }) { Text("Add") }
+                    OutlinedTextField(value = customInput, onValueChange = { customInput = it }, label = { Text(L("Custom category")) }, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { val v = customInput.trim(); if (v.isNotBlank() && (categories + custom).none { it.equals(v, true) }) custom = custom + v; customInput = "" }) { Text(L("Add")) }
                 }
-                Field("Medical history", history) { history = it }
-                Field("Notes", notes) { notes = it }
+                Field(L("Medical history"), history) { history = it }
+                Field(L("Notes"), notes) { notes = it }
                 Text("Patient code remains unchanged: ${patient.code}", color = MaterialTheme.colorScheme.secondary)
             }
         },
-        confirmButton = { TextButton(enabled = first.isNotBlank() && last.isNotBlank() && gender.isNotBlank() && preferredLanguage.isNotBlank() && (selected.isNotEmpty() || custom.isNotEmpty()), onClick = { onSave(first, middle, last, phone, phone2, dob, gender, preferredLanguage, (selected + custom).joinToString(", "), history, notes) }) { Text("Save changes") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+        confirmButton = { TextButton(enabled = first.isNotBlank() && last.isNotBlank() && gender.isNotBlank() && preferredLanguage.isNotBlank() && (selected.isNotEmpty() || custom.isNotEmpty()), onClick = { onSave(first, middle, last, phone, phone2, dob, gender, preferredLanguage, (selected + custom).joinToString(", "), history, notes) }) { Text(L("Save changes")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancel")) } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -3006,33 +3009,33 @@ private fun PatientDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Field("First name *", firstName) { firstName = it }
-                Field("Middle name *", middleName) { middleName = it }
-                Field("Last name *", lastName) { lastName = it }
-                Field("Primary contact number", phone) { phone = it }
-                Field("Secondary contact number", phone2) { phone2 = it }
-                DatePickerField(label = "Date of birth", value = dob, onValueChange = { dob = it })
+                Field(L("First name *"), firstName) { firstName = it }
+                Field(L("Middle name *"), middleName) { middleName = it }
+                Field(L("Last name *"), lastName) { lastName = it }
+                Field(L("Primary contact number"), phone) { phone = it }
+                Field(L("Secondary contact number"), phone2) { phone2 = it }
+                DatePickerField(label = L("Date of birth"), value = dob, onValueChange = { dob = it })
                 GenderSelector(value = gender, onValueChange = { gender = it })
                 PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })
-                Field("Or enter birthday (YYYY-MM-DD)", dob) { dob = it }
-                Text("Age will be calculated automatically", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
-                Text("Treatment categories (select all that apply)", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Field(L("Or enter birthday (YYYY-MM-DD)"), dob) { dob = it }
+                Text(L("Age will be calculated automatically"), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                Text(L("Treatment categories (select all that apply)"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 allCategories.forEach { category ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = category in selectedCategories, onCheckedChange = { checked ->
                             selectedCategories = if (checked) selectedCategories + category else selectedCategories - category
                         })
-                        Text(category)
+                        Text(L(category))
                     }
                 }
                 customCategories.forEach { category -> Text("✓ $category", color = MaterialTheme.colorScheme.secondary) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = customCategory, onValueChange = { customCategory = it }, label = { Text("Custom category") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = customCategory, onValueChange = { customCategory = it }, label = { Text(L("Custom category")) }, modifier = Modifier.weight(1f), singleLine = true)
                     TextButton(onClick = {
                         val value = customCategory.trim()
                         if (value.isNotBlank() && (allCategories + customCategories).none { it.equals(value, true) }) customCategories = customCategories + value
                         customCategory = ""
-                    }) { Text("Add") }
+                    }) { Text(L("Add")) }
                 }
                 Field(s("history"), history) { history = it }
                 Field(s("notes"), notes) { notes = it }
@@ -3105,7 +3108,7 @@ private fun AppointmentDialog(
                         showMatches = true
                     },
                     label = { Text(s("choosePatient")) },
-                    placeholder = { Text("Type name, patient code or phone") },
+                    placeholder = { Text(L("Type name, patient code or phone")) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search patients") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
@@ -3121,11 +3124,11 @@ private fun AppointmentDialog(
                         selectedPatient = null
                         patientQuery = ""
                         showMatches = false
-                    }) { Text("Change patient") }
+                    }) { Text(L("Change patient")) }
                 } else if (showMatches && normalizedQuery.isNotBlank()) {
                     if (matchingPatients.isEmpty()) {
-                        Text("No matching patient found.", color = Color(0xFFB3261E))
-                        TextButton(onClick = onRegisterPatient) { Text("＋ Register new patient") }
+                        Text(L("No matching patient found."), color = Color(0xFFB3261E))
+                        TextButton(onClick = onRegisterPatient) { Text(L("＋ Register new patient")) }
                     } else {
                         Column(
                             modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp)
@@ -3156,14 +3159,14 @@ private fun AppointmentDialog(
                         }
                     }
                 } else if (patients.isEmpty()) {
-                    Text("No patients registered yet.")
-                    TextButton(onClick = onRegisterPatient) { Text("＋ Register new patient") }
+                    Text(L("No patients registered yet."))
+                    TextButton(onClick = onRegisterPatient) { Text(L("＋ Register new patient")) }
                 }
                 DatePickerField(label = s("date"), value = date, onValueChange = { date = it })
                 TimePickerField(label = s("time"), value = time, onValueChange = { time = it })
                 Field(s("reason"), reason) { reason = it }
-                Field("Treatment performed today", performed) { performed = it }
-                Field("Plan for next appointment", nextPlan) { nextPlan = it }
+                Field(L("Treatment performed today"), performed) { performed = it }
+                Field(L("Plan for next appointment"), nextPlan) { nextPlan = it }
             }
         },
         confirmButton = {
@@ -3252,7 +3255,7 @@ private fun DatePickerField(
         onClick = { showPicker = true },
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("📅  $label: $value")
+        Text("📅  ${L(label)}: $value")
     }
 
     if (showPicker) {
@@ -3264,10 +3267,10 @@ private fun DatePickerField(
                         onValueChange(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis)))
                     }
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(L("OK")) }
             },
             dismissButton = {
-                TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showPicker = false }) { Text(L("Cancel")) }
             }
         ) {
             DatePicker(state = dateState)
@@ -3296,7 +3299,7 @@ private fun TimePickerField(
         onClick = { showPicker = true },
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("🕒  $label: $value")
+        Text("🕒  ${L(label)}: $value")
     }
 
     if (showPicker) {
@@ -3312,10 +3315,10 @@ private fun TimePickerField(
                 TextButton(onClick = {
                     onValueChange(String.format(Locale.US, "%02d:%02d", timeState.hour, timeState.minute))
                     showPicker = false
-                }) { Text("OK") }
+                }) { Text(L("OK")) }
             },
             dismissButton = {
-                TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showPicker = false }) { Text(L("Cancel")) }
             }
         )
     }
@@ -3377,7 +3380,7 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Mate
             else -> textColor
         }
         Column(Modifier.weight(1f)) {
-            Text("$label: $number", color = textColor)
+            Text("${L(label)}: $number", color = textColor)
             if (carrier == "Zain") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Image(
@@ -3385,10 +3388,10 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Mate
                         contentDescription = "Zain Iraq",
                         modifier = Modifier.size(24.dp)
                     )
-                    Text("Zain Iraq", color = carrierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(L("Zain Iraq"), color = carrierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
             } else if (carrier.isNotBlank()) {
-                Text(carrier, color = carrierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Text(L(carrier), color = carrierColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
         }
         IconButton(onClick = {
@@ -3399,7 +3402,7 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Mate
         }
         IconButton(onClick = {
             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Phone number", number))
+            clipboard.setPrimaryClip(ClipData.newPlainText(L("Phone number"), number))
         }) {
             Icon(Icons.Default.ContentCopy, contentDescription = "Copy phone number", tint = MaterialTheme.colorScheme.primary)
         }
@@ -3408,7 +3411,7 @@ private fun CopyablePhone(number: String, label: String, textColor: Color = Mate
             if (digits.isNotBlank()) {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))
                 runCatching { context.startActivity(intent) }.onFailure {
-                    android.widget.Toast.makeText(context, "Could not open WhatsApp. Check the phone number and app installation.", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(context, lStr("Could not open WhatsApp. Check the phone number and app installation."), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }) {
@@ -3444,7 +3447,7 @@ private fun appointmentReminderMessage(name: String, date: String, time: String,
 private fun openViberChat(context: android.content.Context, phone: String, message: String? = null) {
     val normalized = toIraqiWhatsAppNumber(phone)
     if (normalized.isBlank()) {
-        android.widget.Toast.makeText(context, "Patient phone number is missing or invalid.", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(context, lStr("Patient phone number is missing or invalid."), android.widget.Toast.LENGTH_LONG).show()
         return
     }
     val international = "+$normalized"
@@ -3456,10 +3459,10 @@ private fun openViberChat(context: android.content.Context, phone: String, messa
                 putExtra(Intent.EXTRA_TEXT, "$international\n$message")
             }
             runCatching { context.startActivity(Intent.createChooser(shareIntent, "Continue with Viber")) }.onFailure {
-                android.widget.Toast.makeText(context, "Viber is not available. Install Viber or check the phone number.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(context, lStr("Viber is not available. Install Viber or check the phone number."), android.widget.Toast.LENGTH_LONG).show()
             }
         } else {
-            android.widget.Toast.makeText(context, "Viber could not open this number. Check that Viber is installed.", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, lStr("Viber could not open this number. Check that Viber is installed."), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 }
