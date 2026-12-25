@@ -100,22 +100,29 @@ jobs:
               raise SystemExit("Expected original Room database filename was not found.")
           db.write_text(s.replace('"dental_clinic_manager.db"', '"dental_clinics.db"'))
 
+          # Set the label and launcher icon on the actual application element.
+          # The previous regex could label an activity while leaving the
+          # application label unchanged, causing APK identity verification to fail.
+          import xml.etree.ElementTree as ET
           manifest = root / "app/src/main/AndroidManifest.xml"
-          s = manifest.read_text()
-          s = re.sub(r'android:label="@string/[^"]+"', 'android:label="DentalClinics"', s, count=1)
-          s = re.sub(r'android:label="[^"]+"', 'android:label="DentalClinics"', s, count=1)
-          if 'android.permission.INTERNET' not in s:
-              s = re.sub(r'(<manifest\b[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET" />', s, count=1)
-          # Apply the DentalClinics tooth mark as the native Android launcher icon.
-          manifest = root / "app/src/main/AndroidManifest.xml"
-          s = manifest.read_text()
-          if re.search(r'android:icon="[^"]+"', s):
-              s = re.sub(r'android:icon="[^"]+"', 'android:icon="@drawable/dentalclinics_launcher"', s, count=1)
-          else:
-              s = re.sub(r'(<application\b)', r'\1 android:icon="@drawable/dentalclinics_launcher"', s, count=1)
-          if re.search(r'android:roundIcon="[^"]+"', s):
-              s = re.sub(r'android:roundIcon="[^"]+"', 'android:roundIcon="@drawable/dentalclinics_launcher"', s, count=1)
-          manifest.write_text(s)
+          tree = ET.parse(manifest)
+          mroot = tree.getroot()
+          android_ns = "{http://schemas.android.com/apk/res/android}"
+          app = mroot.find("application")
+          if app is None:
+              raise SystemExit("AndroidManifest.xml has no application element")
+          app.set(android_ns + "label", "DentalClinics")
+          app.set(android_ns + "icon", "@drawable/dentalclinics_launcher")
+          app.set(android_ns + "roundIcon", "@drawable/dentalclinics_launcher")
+          for node in app.iter():
+              if node.tag in ("activity", "activity-alias"):
+                  node.set(android_ns + "label", "DentalClinics")
+          if not any(node.tag == "uses-permission" and node.get(android_ns + "name") == "android.permission.INTERNET" for node in mroot):
+              permission = ET.Element("uses-permission")
+              permission.set(android_ns + "name", "android.permission.INTERNET")
+              mroot.insert(0, permission)
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
           icon = root / "app/src/main/res/drawable/dentalclinics_launcher.xml"
           icon.parent.mkdir(parents=True, exist_ok=True)
           icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
