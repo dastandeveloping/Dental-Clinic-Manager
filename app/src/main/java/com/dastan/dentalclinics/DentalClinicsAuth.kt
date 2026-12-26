@@ -366,29 +366,27 @@ private object SupabaseMultiRoleAuth {
             request("/rest/v1/clinics?select=id,name&order=created_at.asc", "GET", base.accessToken)
         )
 
-        val subStatusByClinic = runCatching {
-            val subs = JSONArray(
-                request(
-                    "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at",
-                    "GET",
-                    base.accessToken
-                )
+        val subs = JSONArray(
+            request(
+                "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at",
+                "GET",
+                base.accessToken
             )
-            buildMap {
-                for (i in 0 until subs.length()) {
-                    val obj = subs.optJSONObject(i) ?: continue
-                    put(
-                        obj.optString("clinic_id"),
-                        effectiveClinicSubscriptionStatus(
-                            accessType = obj.optString("access_type", "STANDARD_TRIAL"),
-                            storedStatus = obj.optString("status", "TRIALING"),
-                            trialEndsAt = obj.optString("trial_ends_at"),
-                            accessEndsAt = obj.optString("access_ends_at")
-                        )
+        )
+        val subStatusByClinic = buildMap<String, String> {
+            for (i in 0 until subs.length()) {
+                val obj = subs.optJSONObject(i) ?: continue
+                put(
+                    obj.optString("clinic_id"),
+                    effectiveClinicSubscriptionStatus(
+                        accessType = obj.optString("access_type", "STANDARD_TRIAL"),
+                        storedStatus = obj.optString("status", "READ_ONLY"),
+                        trialEndsAt = obj.optString("trial_ends_at"),
+                        accessEndsAt = obj.optString("access_ends_at")
                     )
-                }
+                )
             }
-        }.getOrDefault(emptyMap())
+        }
 
         val clinics = buildList {
             for (i in 0 until clinicRows.length()) {
@@ -400,7 +398,7 @@ private object SupabaseMultiRoleAuth {
                         id = id,
                         name = c.optString("name", "Clinic"),
                         role = role,
-                        subscriptionStatus = subStatusByClinic[id] ?: "TRIALING"
+                        subscriptionStatus = subStatusByClinic[id] ?: "READ_ONLY"
                     )
                 )
             }
