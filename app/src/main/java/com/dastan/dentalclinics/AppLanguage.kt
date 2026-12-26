@@ -63,6 +63,7 @@ private val KURDISH_PHRASES: Map<String, String> = mapOf(
     "Your session expired. Please sign in again." to "دانیشتنەکەت بەسەرچوو. تکایە دووبارە بچۆ ژوورەوە.",
     "Sign-in failed. Check your connection and credentials." to "چوونەژوورەوە سەرکەوتوو نەبوو. پەیوەندی و زانیارییەکانت بپشکنە.",
     "Your account is not yet assigned to an active clinic. Ask your clinic Manager for approval." to "هەژمارەکەت هێشتا بە هیچ کلینیکێکی چالاکەوە نەبەستراوەتەوە. داوای پەسەندکردن لە بەڕێوەبەر بکە.",
+    "Your account is created. Check your email if confirmation is required, then sign in. The clinic Manager must approve your request." to "هەژمارەکەت دروست کرا. ئەگەر پشتڕاستکردنەوەی ئیمەیڵ پێویست بوو، ئیمەیڵەکەت بپشکنە، پاشان بچۆ ژوورەوە. بەڕێوەبەری کلینیک دەبێت داواکارییەکەت پەسەند بکات.",
 
     // Dashboard
     "Welcome back" to "بەخێربێیتەوە",
@@ -537,6 +538,7 @@ private val ARABIC_PHRASES: Map<String, String> = mapOf(
     "Your session expired. Please sign in again." to "انتهت جلستك. يرجى تسجيل الدخول مجدداً.",
     "Sign-in failed. Check your connection and credentials." to "فشل تسجيل الدخول. تحقق من الاتصال والبيانات.",
     "Your account is not yet assigned to an active clinic. Ask your clinic Manager for approval." to "حسابك غير مرتبط بعيادة نشطة بعد. اطلب الموافقة من مدير العيادة.",
+    "Your account is created. Check your email if confirmation is required, then sign in. The clinic Manager must approve your request." to "تم إنشاء حسابك. تحقق من بريدك الإلكتروني إذا كان التأكيد مطلوباً، ثم سجّل الدخول. يجب على مدير العيادة الموافقة على طلب الانضمام.",
 
     // Dashboard
     "Welcome back" to "أهلاً بعودتك",
