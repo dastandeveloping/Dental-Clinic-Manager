@@ -107,6 +107,7 @@ internal fun ClinicTeamScreen(
     var inviteEmail by remember { mutableStateOf("") }
     var invitePhone by remember { mutableStateOf("") }
     var inviteSpecialty by remember { mutableStateOf("") }
+    var inviteRole by remember { mutableStateOf("DENTIST") }
     var inviteBusy by remember { mutableStateOf(false) }
     var generatedInvite by remember { mutableStateOf<InviteLinkResult?>(null) }
     var editingMember by remember { mutableStateOf<TeamMemberRecord?>(null) }
@@ -347,11 +348,23 @@ internal fun ClinicTeamScreen(
 
                     if (inviteTab == 0) {
                         Text(
-                            L("Create a shareable link. The dentist will enter their own details and submit a request to join this clinic."),
+                            L("Create a shareable link. The dentist will enter their own details and submit a request to join this clinic. Each link can be accepted once and is bound to the first device."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
+                        if (session.isOwner) {
+                            Text(L("Assign role"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                listOf("DENTIST" to L("Dentist"), "MANAGER" to L("Manager")).forEachIndexed { idx, option ->
+                                    SegmentedButton(
+                                        selected = inviteRole == option.first,
+                                        onClick = { inviteRole = option.first; feedback = null },
+                                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2)
+                                    ) { Text(option.second, maxLines = 1) }
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = inviteName,
                             onValueChange = { inviteName = it },
@@ -411,7 +424,7 @@ internal fun ClinicTeamScreen(
                                             ClinicTeamApi.sendDirectInvite(
                                                 session = session,
                                                 clinicId = activeClinic.id,
-                                                role = if (session.isOwner) "MANAGER" else "DENTIST",
+                                                role = if (session.isOwner) inviteRole else "DENTIST",
                                                 fullName = inviteName,
                                                 email = inviteEmail,
                                                 phone = invitePhone,
@@ -427,7 +440,7 @@ internal fun ClinicTeamScreen(
                                         generatedInvite = linkResult
                                         feedback = lStr("Single-use invite link ready (expires in 72h). Share it privately.")
                                     } else {
-                                        feedback = "${lStr("Invitation sent to")} ${inviteEmail.trim()}."
+                                        feedback = "${inviteEmail.trim()} — ${lStr("access assigned or invitation sent")}."
                                     }
                                     inviteName = ""
                                     inviteEmail = ""
