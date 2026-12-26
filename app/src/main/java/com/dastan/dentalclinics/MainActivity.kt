@@ -146,6 +146,7 @@ internal fun ClinicAppContent(
     var invoicePdfTarget by remember { mutableStateOf<Invoice?>(null) }
     var invoicePdfStatus by remember { mutableStateOf<String?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirmation by remember { mutableStateOf(false) }
     val sessionVersion = ui.sessionVersion
     val showSwitchClinicDialog = ui.showSwitchClinicDialog
     val activeSession = remember(sessionVersion) { ActiveCloudSession.current }
@@ -380,6 +381,7 @@ internal fun ClinicAppContent(
     BackHandler {
         when {
             screen == "clinicSetup" -> Unit
+            showLogoutConfirmation -> showLogoutConfirmation = false
             showExitDialog -> showExitDialog = false
             showSwitchClinicDialog -> vm.setShowSwitchClinicDialog(false)
             showPatientDialog -> showPatientDialog = false
@@ -468,7 +470,7 @@ internal fun ClinicAppContent(
                                     }
                                 }
                             }
-                            IconButton(onClick = onLogout) {
+                            IconButton(onClick = { showLogoutConfirmation = true }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.Logout,
                                     contentDescription = L("Sign out"),
@@ -803,6 +805,23 @@ internal fun ClinicAppContent(
             text = { Text(L("Are you sure you want to close the app?")) },
             confirmButton = { TextButton(onClick = { showExitDialog = false; (context as? Activity)?.finish() }) { Text(L("Exit")) } },
             dismissButton = { TextButton(onClick = { showExitDialog = false }) { Text(L("Stay")) } }
+        )
+    }
+
+    if (showLogoutConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirmation = false },
+            title = { Text(L("Log out?")) },
+            text = { Text(L("Are you sure you want to log out? You will need to sign in again to access your clinic.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutConfirmation = false
+                    onLogout()
+                }) { Text(L("Sign out")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirmation = false }) { Text(L("Cancel")) }
+            }
         )
     }
 
