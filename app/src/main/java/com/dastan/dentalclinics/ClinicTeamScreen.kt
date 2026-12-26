@@ -383,9 +383,9 @@ internal fun ClinicTeamScreen(
                         )
                     }
 
-                    val canSubmit = !inviteBusy && (
-                        if (inviteTab == 0) true else inviteName.isNotBlank() && inviteEmail.contains("@")
-                        )
+                    val canSubmit = !inviteBusy &&
+                        inviteName.isNotBlank() &&
+                        inviteEmail.contains("@")
 
                     Button(
                         onClick = {
