@@ -88,7 +88,7 @@ Deno.serve(async (request: Request) => {
     email: null,
     full_name: "",
     phone: "",
-    specialty,
+    specialty: "",
     token_hash: tokenHash,
     expires_at: expiresAt,
     created_by: callerId,
