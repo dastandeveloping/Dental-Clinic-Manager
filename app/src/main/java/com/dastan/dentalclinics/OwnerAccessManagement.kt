@@ -103,9 +103,20 @@ private object OwnerClinicAccessApi {
         ))
         val subscriptions = JSONArray(request(
             session,
-            "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at,access_note,platform_exempt",
+            "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at,platform_exempt",
             "GET"
         ))
+        val notes = JSONArray(request(
+            session,
+            "/rest/v1/clinic_access_notes?select=clinic_id,note",
+            "GET"
+        ))
+        val noteByClinic = buildMap<String, String> {
+            for (i in 0 until notes.length()) {
+                val row = notes.optJSONObject(i) ?: continue
+                put(row.optString("clinic_id"), row.optString("note"))
+            }
+        }
         val byClinic = buildMap<String, JSONObject> {
             for (i in 0 until subscriptions.length()) {
                 val row = subscriptions.optJSONObject(i) ?: continue
@@ -125,7 +136,7 @@ private object OwnerClinicAccessApi {
                         accessType = sub?.optString("access_type", "STANDARD_TRIAL") ?: "STANDARD_TRIAL",
                         trialEndsAt = sub?.optString("trial_ends_at").orEmpty(),
                         accessEndsAt = sub?.optString("access_ends_at").orEmpty(),
-                        accessNote = sub?.optString("access_note").orEmpty(),
+                        accessNote = noteByClinic[id].orEmpty(),
                         platformExempt = sub?.optBoolean("platform_exempt", false) ?: false
                     )
                 )
@@ -257,7 +268,7 @@ internal fun OwnerAccessManagementPanel(session: SupabaseSession) {
                             }
                             OutlinedTextField(
                                 value = days,
-                                onValueChange = { days = it.filter(Char::isDigit).take(5) },
+                                onValueChange = { days = it.filter { ch -> ch.isDigit() }.take(5) },
                                 label = { Text("Custom access days") },
                                 supportingText = { Text("Example: 365 = one year; maximum 36500 days.") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
