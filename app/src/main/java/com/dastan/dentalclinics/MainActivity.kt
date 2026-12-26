@@ -552,7 +552,8 @@ internal fun ClinicAppContent(
                         "clinicAccounts" -> ClinicAccountsPage(
                             prefs = clinicAccountSettings,
                             sessionVersion = sessionVersion,
-                            onOpenTeam = { setScreen("team") }
+                            onOpenTeam = { setScreen("team") },
+                            onSessionChanged = { vm.bumpSessionVersion() }
                         )
                         "home" -> Dashboard(
                             strings = strings,
