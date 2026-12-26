@@ -39,7 +39,7 @@ internal object ClinicDeviceIdentity {
         val publicKey = keyStore.getCertificate(KEY_ALIAS)?.publicKey
             ?: throw IllegalStateException("This phone could not create a secure device identity.")
         val digest = MessageDigest.getInstance("SHA-256").digest(publicKey.encoded)
-        return digest.joinToString("") { byte -> "%02x".format(byte) }
+        return digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
     }
 
     fun label(): String {
