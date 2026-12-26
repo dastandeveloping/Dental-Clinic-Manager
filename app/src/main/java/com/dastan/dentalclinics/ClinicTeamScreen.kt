@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -356,7 +357,7 @@ internal fun ClinicTeamScreen(
                         value = inviteEmail,
                         onValueChange = { inviteEmail = it },
                         label = {
-                            Text(if (inviteTab == 0) L("Email (optional)") else L("Email address *"))
+                            Text(L("Email address *"))
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -385,7 +386,7 @@ internal fun ClinicTeamScreen(
 
                     val canSubmit = !inviteBusy &&
                         inviteName.isNotBlank() &&
-                        inviteEmail.contains("@")
+                        Patterns.EMAIL_ADDRESS.matcher(inviteEmail.trim()).matches()
 
                     Button(
                         onClick = {
