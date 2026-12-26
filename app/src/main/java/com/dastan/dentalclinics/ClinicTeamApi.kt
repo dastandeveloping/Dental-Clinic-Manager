@@ -219,18 +219,10 @@ internal object ClinicTeamApi {
     fun createInviteLink(
         session: SupabaseSession,
         clinicId: String,
-        fullName: String,
-        email: String,
-        phone: String = "",
-        specialty: String = "",
         expiresHours: Int = 72
     ): InviteLinkResult {
         val payload = JSONObject()
             .put("clinic_id", clinicId)
-            .put("full_name", fullName.trim())
-            .put("email", email.trim().lowercase())
-            .put("phone", phone.trim())
-            .put("specialty", specialty.trim())
             .put("expires_hours", expiresHours)
         val res = JSONObject(
             execute("/functions/v1/create-invitation-link", "POST", session.accessToken, payload)
