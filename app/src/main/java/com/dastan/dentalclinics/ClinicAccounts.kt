@@ -143,7 +143,8 @@ internal fun ClinicSetupPage(
 internal fun ClinicAccountsPage(
     prefs: SharedPreferences,
     sessionVersion: Int = 0,
-    onOpenTeam: () -> Unit = {}
+    onOpenTeam: () -> Unit = {},
+    onSessionChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -218,7 +219,15 @@ internal fun ClinicAccountsPage(
         }
 
         session?.takeIf { it.isOwner }?.let { ownerSession ->
+            OwnerClinicManagementPanel(
+                session = ownerSession,
+                onSessionChanged = onSessionChanged
+            )
             OwnerAccessManagementPanel(session = ownerSession)
+            OwnerDeviceTransferPanel(
+                session = ownerSession,
+                sessionVersion = sessionVersion
+            )
         }
 
         // Cloud verification badge
@@ -395,5 +404,279 @@ internal fun ClinicAccountsPage(
                 loadMembers()
             }
         )
+    }
+}
+
+
+@Composable
+private fun OwnerClinicManagementPanel(
+    session: SupabaseSession,
+    onSessionChanged: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showForm by remember { mutableStateOf(false) }
+    var clinicName by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(L("My Clinics"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        L("Create and manage your own clinics without customer trial or subscription limits."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    session.clinics.size.toString(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            session.clinics.forEach { clinic ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(clinic.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                L("Permanent owner clinic"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        if (clinic.id == session.activeClinic?.id) {
+                            Text(
+                                L("Current"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showForm) {
+                OutlinedTextField(
+                    value = clinicName,
+                    onValueChange = { clinicName = it.take(160); feedback = null },
+                    label = { Text(L("New clinic name")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showForm = false; clinicName = ""; feedback = null },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f)
+                    ) { Text(L("Cancel")) }
+                    Button(
+                        onClick = {
+                            if (clinicName.isBlank()) {
+                                feedbackIsError = true
+                                feedback = lStr("Enter a clinic name.")
+                            } else {
+                                busy = true
+                                feedback = null
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val id = ClinicTeamApi.createOwnerClinic(session, clinicName)
+                                            refreshOwnerSessionAfterClinicChange(context, id)
+                                            id
+                                        }
+                                    }
+                                    result.onSuccess {
+                                        clinicName = ""
+                                        showForm = false
+                                        feedbackIsError = false
+                                        feedback = lStr("Clinic created successfully.")
+                                        onSessionChanged()
+                                    }.onFailure {
+                                        feedbackIsError = true
+                                        feedback = it.localizedMessage ?: lStr("Could not create clinic.")
+                                    }
+                                    busy = false
+                                }
+                            }
+                        },
+                        enabled = !busy && clinicName.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text(L("Create Clinic"))
+                    }
+                }
+            } else {
+                Button(
+                    onClick = { showForm = true; feedback = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy
+                ) { Text(L("+ Create New Clinic")) }
+            }
+
+            feedback?.let {
+                Text(
+                    it,
+                    color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnerDeviceTransferPanel(
+    session: SupabaseSession,
+    sessionVersion: Int
+) {
+    val scope = rememberCoroutineScope()
+    var requests by remember { mutableStateOf<List<DeviceTransferRequest>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var busyUserId by remember { mutableStateOf<String?>(null) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
+
+    fun loadRequests() {
+        loading = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ClinicTeamApi.fetchPendingDeviceTransfers(session) }
+            }
+            result.onSuccess {
+                requests = it
+                feedback = null
+            }.onFailure {
+                feedbackIsError = true
+                feedback = it.localizedMessage ?: lStr("Could not load device-change requests.")
+            }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(session.userId, sessionVersion) {
+        loadRequests()
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(L("Device Change Requests"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        L("Approve a dentist's new phone here. Their previous phone will be blocked."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { loadRequests() }, enabled = !loading) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = L("Refresh"))
+                }
+            }
+            if (loading && requests.isEmpty()) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            } else if (requests.isEmpty()) {
+                Text(
+                    L("No pending device-change requests."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                requests.forEach { request ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(request.fullName, fontWeight = FontWeight.SemiBold)
+                            if (request.email.isNotBlank()) {
+                                Text(request.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (request.clinicNames.isNotEmpty()) {
+                                Text(
+                                    request.clinicNames.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            Text(
+                                "${request.currentDeviceLabel.ifBlank { lStr("Current phone") }}  →  ${request.pendingDeviceLabel.ifBlank { lStr("New phone") }}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Button(
+                                onClick = {
+                                    busyUserId = request.userId
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { ClinicTeamApi.approveDeviceTransfer(session, request.userId) }
+                                        }
+                                        result.onSuccess {
+                                            feedbackIsError = false
+                                            feedback = "${request.fullName}: ${lStr("new phone approved")}."
+                                            loadRequests()
+                                        }.onFailure {
+                                            feedbackIsError = true
+                                            feedback = it.localizedMessage ?: lStr("Could not approve device change.")
+                                        }
+                                        busyUserId = null
+                                    }
+                                },
+                                enabled = busyUserId == null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (busyUserId == request.userId) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else Text(L("Approve New Phone"))
+                            }
+                        }
+                    }
+                }
+            }
+            feedback?.let {
+                Text(
+                    it,
+                    color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
     }
 }
