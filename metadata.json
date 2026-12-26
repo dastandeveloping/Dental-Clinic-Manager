@@ -1,6 +1,6 @@
 {
-  "name": "Dental Clinic Manager",
-  "description": "Manage dental patients, appointments, odontogram charts, treatment plans, invoices, and payments in English, Kurdish, and Arabic.",
+  "name": "DentalClinics",
+  "description": "Multi-clinic online/offline dental clinic management app with Supabase auth and sync, Room local storage, odontogram charts, appointments, invoices, and English/Kurdish/Arabic RTL support.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

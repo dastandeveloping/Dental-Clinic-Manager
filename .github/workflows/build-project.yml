@@ -1,11 +1,11 @@
-
-name: Build Dental Clinic Manager
+name: Build DentalClinics Signed APK
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+      - dental-clinics-online-offline
 
 permissions:
   contents: read
@@ -18,79 +18,43 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project
-        run: |
-          unzip -q DentalClinicManager-Updated.zip -d /tmp/dcm
-          cp -R /tmp/dcm/DentalClinicManager/. .
-
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Install Android SDK
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
           yes | "$SDKMANAGER" --licenses
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Apply release signing configuration
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("app/build.gradle.kts")
-          s = p.read_text()
-
-          if "import java.io.File" not in s:
-              s = "import java.io.File\n\n" + s
-
-          signing = '''
-              signingConfigs {
-                  create("release") {
-                      storeFile = System.getenv("ANDROID_KEYSTORE_PATH")?.let { File(it) }
-                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-                  }
-              }
-
-              buildTypes {
-                  getByName("release") {
-                      signingConfig = signingConfigs.getByName("release")
-                      isMinifyEnabled = false
-                  }
-              }
-
-          '''
-
-          if 'create("release")' not in s:
-              anchor = "    buildFeatures {"
-              assert anchor in s, "Could not find buildFeatures in Gradle file"
-              s = s.replace(anchor, signing + anchor, 1)
-
-          dependency = '    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")'
-          if dependency not in s:
-              anchor = '    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")'
-              assert anchor in s, "Could not find lifecycle dependency"
-              s = s.replace(anchor, anchor + "\n" + dependency, 1)
-
-          p.write_text(s)
-          PY
-
-      - name: Prepare signing key
+      - name: Configure Supabase environment
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        shell: bash
         run: |
-          test -n "$KEYSTORE_BASE64"
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dental-clinic-upload.jks"
+          set -euo pipefail
+          URL="${SUPABASE_URL:-https://pontqgtlgwgbjmzqbpvm.supabase.co}"
+          test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::SUPABASE_PUBLISHABLE_KEY secret is missing"; exit 1; }
+          printf 'SUPABASE_URL=%s\nSUPABASE_PUBLISHABLE_KEY=%s\n' "$URL" "$SUPABASE_PUBLISHABLE_KEY" > .env
+
+      - name: Restore established signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dental-clinic-upload.jks"
           test -s "$RUNNER_TEMP/dental-clinic-upload.jks"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "9.3.1"
 
       - name: Build signed Release APK
         env:
@@ -98,18 +62,33 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle --no-daemon assembleRelease
-
-      - name: Verify APK signature
+        shell: bash
         run: |
-          APK=$(find app/build/outputs/apk/release -name "*.apk" -type f | head -n 1)
-          test -n "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          echo "Verified signed APK: $APK"
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          gradle --no-daemon assembleRelease
 
-      - name: Upload signed APK
+      - name: Verify APK identity and signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.dastan.dentalclinics'"
+          echo "$BADGING" | grep -F "application-label:'DentalClinics'"
+          CERT_OUTPUT="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
+          echo "$CERT_OUTPUT"
+          EXPECTED_CERT_SHA256="217c46cc8f204d5f469821bef6c1a2dcfa0ca97d003fd05d71ebae764d645edd"
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: *//Ip' | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || { echo "::error::APK signing certificate mismatch. Release blocked."; exit 1; }
+          echo "PASS: permanent DentalClinics signing certificate verified."
+
+      - name: Upload signed DentalClinics APK
         uses: actions/upload-artifact@v4
         with:
-          name: Dental-Clinic-Manager-Signed-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: DentalClinics-signed-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

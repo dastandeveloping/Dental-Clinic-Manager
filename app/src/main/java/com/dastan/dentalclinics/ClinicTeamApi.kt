@@ -1,0 +1,318 @@
+package com.dastan.dentalclinics
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+internal data class TeamMemberRecord(
+    val id: String,
+    val clinicId: String,
+    val userId: String,
+    val role: String,
+    val fullName: String,
+    val email: String,
+    val phone: String,
+    val specialty: String,
+    val active: Boolean
+)
+
+internal data class ClinicInvitationRecord(
+    val id: String,
+    val clinicId: String,
+    val role: String,
+    val email: String,
+    val fullName: String,
+    val expiresAt: String,
+    val redeemedAt: String?,
+    val revokedAt: String?
+)
+
+internal data class JoinRequestRecord(
+    val id: String,
+    val clinicId: String,
+    val fullName: String,
+    val email: String,
+    val phone: String,
+    val specialty: String,
+    val status: String
+)
+
+internal data class TeamSnapshot(
+    val members: List<TeamMemberRecord>,
+    val invitations: List<ClinicInvitationRecord>,
+    val joinRequests: List<JoinRequestRecord>
+)
+
+internal data class InviteLinkResult(
+    val token: String,
+    val appLink: String,
+    val webLink: String
+)
+
+internal object ClinicTeamApi {
+    const val WEB_PORTAL_BASE = "https://dastandeveloping.github.io/Dental-Clinic-Manager/"
+    const val APP_INVITE_SCHEME = "dentalclinics://invite"
+
+    fun buildAppInviteLink(token: String): String =
+        "$APP_INVITE_SCHEME?token=${URLEncoder.encode(token.trim(), "UTF-8")}"
+
+    fun buildWebInviteLink(token: String): String =
+        "$WEB_PORTAL_BASE?invite=${URLEncoder.encode(token.trim(), "UTF-8")}"
+
+    private fun execute(
+        path: String,
+        method: String,
+        accessToken: String,
+        body: JSONObject? = null
+    ): String {
+        if (!SupabaseConfig.isConfigured) {
+            throw IllegalStateException("Supabase is not configured.")
+        }
+        val conn = (URL(SupabaseConfig.URL.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 20000
+            setRequestProperty("apikey", SupabaseConfig.PUBLISHABLE_KEY)
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+        }
+        try {
+            if (body != null) {
+                conn.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.use { input ->
+                BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { it.readText() }
+            }.orEmpty()
+            if (code !in 200..299) {
+                val errMsg = runCatching {
+                    val obj = JSONObject(text)
+                    obj.optString("error").ifBlank {
+                        obj.optString("message").ifBlank { obj.optString("msg") }
+                    }
+                }.getOrDefault("")
+                throw IllegalStateException(errMsg.ifBlank { "Request failed (HTTP $code)" })
+            }
+            return text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun fetchSnapshot(session: SupabaseSession, clinicId: String): TeamSnapshot {
+        val enc = URLEncoder.encode(clinicId, "UTF-8")
+        val memberArr = JSONArray(
+            execute(
+                "/rest/v1/clinic_memberships?clinic_id=eq.$enc&select=id,clinic_id,user_id,role,full_name,email,phone,specialty,active&order=created_at.asc",
+                "GET",
+                session.accessToken
+            )
+        )
+        val members = buildList {
+            for (i in 0 until memberArr.length()) {
+                val o = memberArr.optJSONObject(i) ?: continue
+                add(
+                    TeamMemberRecord(
+                        id = o.optString("id"),
+                        clinicId = o.optString("clinic_id"),
+                        userId = o.optString("user_id"),
+                        role = o.optString("role", "DENTIST"),
+                        fullName = o.optString("full_name"),
+                        email = o.optString("email"),
+                        phone = o.optString("phone"),
+                        specialty = o.optString("specialty"),
+                        active = o.optBoolean("active", true)
+                    )
+                )
+            }
+        }
+
+        val invArr = runCatching {
+            JSONArray(
+                execute(
+                    "/rest/v1/clinic_invitations?clinic_id=eq.$enc&select=id,clinic_id,role,email,full_name,expires_at,redeemed_at,revoked_at&order=created_at.desc&limit=50",
+                    "GET",
+                    session.accessToken
+                )
+            )
+        }.getOrDefault(JSONArray())
+        val invitations = buildList {
+            for (i in 0 until invArr.length()) {
+                val o = invArr.optJSONObject(i) ?: continue
+                add(
+                    ClinicInvitationRecord(
+                        id = o.optString("id"),
+                        clinicId = o.optString("clinic_id"),
+                        role = o.optString("role", "DENTIST"),
+                        email = o.optString("email"),
+                        fullName = o.optString("full_name"),
+                        expiresAt = o.optString("expires_at"),
+                        redeemedAt = o.optString("redeemed_at").takeIf { it.isNotBlank() && it != "null" },
+                        revokedAt = o.optString("revoked_at").takeIf { it.isNotBlank() && it != "null" }
+                    )
+                )
+            }
+        }
+
+        val reqArr = runCatching {
+            JSONArray(
+                execute(
+                    "/rest/v1/clinic_join_requests?clinic_id=eq.$enc&select=id,clinic_id,full_name,email,phone,specialty,status&order=created_at.desc&limit=50",
+                    "GET",
+                    session.accessToken
+                )
+            )
+        }.getOrDefault(JSONArray())
+        val requests = buildList {
+            for (i in 0 until reqArr.length()) {
+                val o = reqArr.optJSONObject(i) ?: continue
+                add(
+                    JoinRequestRecord(
+                        id = o.optString("id"),
+                        clinicId = o.optString("clinic_id"),
+                        fullName = o.optString("full_name"),
+                        email = o.optString("email"),
+                        phone = o.optString("phone"),
+                        specialty = o.optString("specialty"),
+                        status = o.optString("status", "PENDING")
+                    )
+                )
+            }
+        }
+
+        return TeamSnapshot(members = members, invitations = invitations, joinRequests = requests)
+    }
+
+    fun sendDirectInvite(
+        session: SupabaseSession,
+        clinicId: String,
+        role: String,
+        fullName: String,
+        email: String,
+        phone: String,
+        specialty: String
+    ) {
+        val payload = JSONObject()
+            .put("clinic_id", clinicId)
+            .put("role", role)
+            .put("full_name", fullName.trim())
+            .put("email", email.trim().lowercase())
+            .put("phone", phone.trim())
+            .put("specialty", specialty.trim())
+        val res = JSONObject(
+            execute("/functions/v1/invite-clinic-member", "POST", session.accessToken, payload)
+        )
+        val err = res.optString("error")
+        if (err.isNotBlank()) throw IllegalStateException(err)
+    }
+
+    fun createInviteLink(
+        session: SupabaseSession,
+        clinicId: String,
+        fullName: String,
+        email: String,
+        phone: String = "",
+        specialty: String = "",
+        expiresHours: Int = 72
+    ): InviteLinkResult {
+        val payload = JSONObject()
+            .put("clinic_id", clinicId)
+            .put("full_name", fullName.trim())
+            .put("email", email.trim().lowercase())
+            .put("phone", phone.trim())
+            .put("specialty", specialty.trim())
+            .put("expires_hours", expiresHours)
+        val res = JSONObject(
+            execute("/functions/v1/create-invitation-link", "POST", session.accessToken, payload)
+        )
+        val err = res.optString("error")
+        if (err.isNotBlank()) throw IllegalStateException(err)
+        val token = res.optString("token")
+        if (token.isBlank()) throw IllegalStateException("No invitation token was returned.")
+        return InviteLinkResult(
+            token = token,
+            appLink = buildAppInviteLink(token),
+            webLink = buildWebInviteLink(token)
+        )
+    }
+
+    /**
+     * Attempts to redeem an invitation token directly via the Supabase Edge Function
+     * using only the public anon/publishable key.
+     */
+    fun acceptInvitation(
+        token: String,
+        fullName: String,
+        email: String,
+        password: String,
+        phone: String = "",
+        specialty: String = ""
+    ) {
+        if (!SupabaseConfig.isConfigured) {
+            throw IllegalStateException("Supabase is not configured.")
+        }
+        val payload = JSONObject()
+            .put("token", token.trim())
+            .put("full_name", fullName.trim())
+            .put("email", email.trim().lowercase())
+            .put("password", password)
+            .put("phone", phone.trim())
+            .put("specialty", specialty.trim())
+        execute(
+            path = "/functions/v1/accept-invitation",
+            method = "POST",
+            accessToken = SupabaseConfig.PUBLISHABLE_KEY,
+            body = payload
+        )
+    }
+
+    fun updateMemberProfile(
+        session: SupabaseSession,
+        membershipId: String,
+        fullName: String,
+        phone: String,
+        specialty: String
+    ) {
+        val enc = URLEncoder.encode(membershipId, "UTF-8")
+        val payload = JSONObject()
+            .put("full_name", fullName.trim())
+            .put("phone", phone.trim())
+            .put("specialty", specialty.trim())
+        execute(
+            path = "/rest/v1/clinic_memberships?id=eq.$enc",
+            method = "PATCH",
+            accessToken = session.accessToken,
+            body = payload
+        )
+    }
+
+    fun revokeInvitation(session: SupabaseSession, invitationId: String) {
+        val payload = JSONObject().put("p_invitation_id", invitationId)
+        execute("/rest/v1/rpc/revoke_clinic_invitation", "POST", session.accessToken, payload)
+    }
+
+    fun reviewJoinRequest(session: SupabaseSession, requestId: String, approve: Boolean) {
+        val payload = JSONObject()
+            .put("p_request_id", requestId)
+            .put("p_approve", approve)
+            .put("p_decision_note", if (approve) "Approved in Android app" else "Rejected in Android app")
+        execute("/rest/v1/rpc/review_clinic_join_request", "POST", session.accessToken, payload)
+    }
+
+    fun setMemberActive(session: SupabaseSession, membershipId: String, active: Boolean) {
+        val payload = JSONObject()
+            .put("p_membership_id", membershipId)
+            .put("p_active", active)
+        execute("/rest/v1/rpc/set_clinic_member_active_scoped", "POST", session.accessToken, payload)
+    }
+}

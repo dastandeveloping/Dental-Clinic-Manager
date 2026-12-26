@@ -4,18 +4,19 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.secrets)
 }
 
 android {
-    namespace = "com.dastan.dentalclinicmanager"
+    namespace = "com.dastan.dentalclinics"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.dastan.dentalclinicmanager"
+        applicationId = "com.dastan.dentalclinics"
         minSdk = 24
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.3.1"
+        versionCode = 1064
+        versionName = "1.0.64"
     }
 
     signingConfigs {
@@ -30,7 +31,7 @@ android {
             if (!keystorePath.isNullOrBlank()) {
                 storeFile = File(keystorePath)
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEYSTORE_ALIAS")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
             }
         }
@@ -51,12 +52,18 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+secrets {
+    propertiesFileName = ".env"
+    defaultPropertiesFileName = ".env.example"
 }
 
 dependencies {
@@ -76,6 +83,8 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    testImplementation(libs.junit)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

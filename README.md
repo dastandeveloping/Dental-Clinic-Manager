@@ -1,15 +1,21 @@
-# Dental Clinic Manager (v2.3.1)
+# DentalClinics (`dental-clinics-online-offline`)
 
-Android application built with Kotlin, Jetpack Compose, Material 3, and Room (`com.dastan.dentalclinicmanager`).
+Multi-clinic online/offline Android application ported from `dental-clinics-online-offline` (commit `8a37285`) as a standalone native Gradle project (`com.dastan.dentalclinics`, Room database `dental_clinics.db`).
 
-## Features
-- **Dashboard & Localization**: Patient and appointment counters, quick actions, and live language/RTL switching for English, Kurdish (`کوردی`), and Arabic (`العربية`).
-- **Patients**: Split first/middle/last name registration, automatic permanent patient codes (`A0001`–`Z9999`), date-of-birth picker with automatic age calculation, treatment category filters with custom categories, duplicate name/phone warnings, patient editing (keeping codes unchanged), and search by name, code, or primary/secondary phone.
-- **Patient Profile**: Iraqi carrier labels (Korek `075` / Asiacell `077`) with call, copy, and WhatsApp actions, medical record, visits, treatment plans, invoices, payments, and document/photo/X-ray/PDF attachments.
-- **Odontogram (Dental Chart)**: Permanent and primary teeth charting by tooth number, surface, and condition with saved findings history.
-- **Appointments**: Date and time pickers, Seen/Not seen toggle, Paid/Unpaid reminder toggle, mark completed, and delete confirmation.
-- **Invoices & Payments**: Create patient invoices, record partial or full payments with receipt numbers and balance validation, and browse read-only payment history filtered by date.
-- **Treatment Plans**: Track patient treatment titles, details, and planned status.
+## Required Configuration (AI Studio Secrets)
+Configure these values in the **Secrets panel in AI Studio** (never commit `.env`):
+- `SUPABASE_URL` — your Supabase project URL (`https://...supabase.co`)
+- `SUPABASE_PUBLISHABLE_KEY` — your Supabase anon/publishable client key
 
-## Data Storage
-- Uses local Room database `dental_clinic_manager.db` (schema version 7) with additive migrations `1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7` preserved from v2.3.1.
+Placeholders are declared in `.env.example` and injected into `BuildConfig` via the Secrets Gradle Plugin.
+
+## Features Preserved
+- Encrypted Supabase session auth, multi-role clinic access, offline session fallback, and read-only subscription banner (`DentalClinicsAuth.kt`).
+- Lightweight Supabase REST sync client (`DentalClinicsCloudSync.kt`) and local account profiles (`ClinicAccounts.kt`).
+- Full English, Kurdish (`کوردی`), and Arabic (`العربية`) RTL translations (`AppLanguage.kt`).
+- Complete patient registry, odontogram charting, appointments calendar, invoices, payments, PDF exports, attachments, Iraqi carrier badges (including Zain logo asset), and unified DentalClinics tooth launcher icon.
+- Isolated Room database (`dental_clinics.db`) with all schema migrations intact.
+
+## Build Setup
+- AGP `9.1.1`, Gradle `9.3.1`, Kotlin `2.2.21`, Java `21`, Android SDK `36` (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`).
+- `versionCode = 1064`, `versionName = "1.0.64"`.

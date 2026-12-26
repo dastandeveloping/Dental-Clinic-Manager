@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Dental Clinic Manager"
+rootProject.name = "DentalClinics"
 include(":app")
