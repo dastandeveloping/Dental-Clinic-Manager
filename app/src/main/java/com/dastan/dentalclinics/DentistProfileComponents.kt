@@ -440,7 +440,7 @@ internal fun JoinWithInviteDialog(
                             PendingInviteBridge.clear()
                             android.widget.Toast.makeText(
                                 context,
-                                L("Your account is created. Check your email if confirmation is required, then sign in. The clinic Manager must approve your request."),
+                                lStr("Your account is created. Check your email if confirmation is required, then sign in. The clinic Manager must approve your request."),
                                 android.widget.Toast.LENGTH_LONG
                             ).show()
                             onAccepted(email.trim())
