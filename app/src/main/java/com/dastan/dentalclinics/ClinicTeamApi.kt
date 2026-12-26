@@ -48,6 +48,16 @@ internal data class TeamSnapshot(
     val joinRequests: List<JoinRequestRecord>
 )
 
+internal data class DeviceTransferRequest(
+    val userId: String,
+    val fullName: String,
+    val email: String,
+    val clinicNames: List<String>,
+    val currentDeviceLabel: String,
+    val pendingDeviceLabel: String,
+    val requestedAt: String
+)
+
 internal data class InviteLinkResult(
     val token: String,
     val appLink: String,
@@ -248,7 +258,9 @@ internal object ClinicTeamApi {
         email: String,
         password: String,
         phone: String = "",
-        specialty: String = ""
+        specialty: String = "",
+        deviceId: String,
+        deviceLabel: String
     ) {
         if (!SupabaseConfig.isConfigured) {
             throw IllegalStateException("Supabase is not configured.")
@@ -260,6 +272,8 @@ internal object ClinicTeamApi {
             .put("password", password)
             .put("phone", phone.trim())
             .put("specialty", specialty.trim())
+            .put("device_id", deviceId.trim().lowercase())
+            .put("device_label", deviceLabel.trim().take(120))
         val response = JSONObject(
             execute(
                 path = "/functions/v1/accept-invitation",
@@ -304,6 +318,75 @@ internal object ClinicTeamApi {
             .put("p_approve", approve)
             .put("p_decision_note", if (approve) "Approved in Android app" else "Rejected in Android app")
         execute("/rest/v1/rpc/review_clinic_join_request", "POST", session.accessToken, payload)
+    }
+
+
+    fun createOwnerClinic(session: SupabaseSession, clinicName: String): String {
+        val name = clinicName.trim()
+        require(session.isOwner) { "Only the application owner can create clinics." }
+        require(name.isNotBlank() && name.length <= 160) { "Enter a clinic name (1–160 characters)." }
+        val payload = JSONObject()
+            .put("p_name", name)
+            .put("p_manager_user_id", session.userId)
+            .put("p_full_name", "Application Owner")
+            .put("p_email", session.email)
+            .put("p_phone", "")
+            .put("p_specialty", "Owner")
+        val raw = execute("/rest/v1/rpc/create_clinic_for_owner", "POST", session.accessToken, payload).trim()
+        val id = raw.trim('"')
+        if (!id.matches(Regex("[0-9a-fA-F-]{36}"))) {
+            throw IllegalStateException("The clinic was created but Supabase did not return a valid clinic ID.")
+        }
+        return id
+    }
+
+    fun fetchPendingDeviceTransfers(session: SupabaseSession): List<DeviceTransferRequest> {
+        require(session.isOwner) { "Only the application owner can view device-change requests." }
+        val response = JSONObject(
+            execute(
+                "/functions/v1/owner-manage-device-transfers",
+                "POST",
+                session.accessToken,
+                JSONObject().put("action", "list")
+            )
+        )
+        val rows = response.optJSONArray("requests") ?: JSONArray()
+        return buildList {
+            for (i in 0 until rows.length()) {
+                val item = rows.optJSONObject(i) ?: continue
+                val names = item.optJSONArray("clinic_names") ?: JSONArray()
+                add(
+                    DeviceTransferRequest(
+                        userId = item.optString("user_id"),
+                        fullName = item.optString("full_name", "Dentist"),
+                        email = item.optString("email"),
+                        clinicNames = buildList {
+                            for (j in 0 until names.length()) {
+                                names.optString(j).takeIf { it.isNotBlank() }?.let(::add)
+                            }
+                        },
+                        currentDeviceLabel = item.optString("current_device_label"),
+                        pendingDeviceLabel = item.optString("pending_device_label"),
+                        requestedAt = item.optString("pending_requested_at")
+                    )
+                )
+            }
+        }
+    }
+
+    fun approveDeviceTransfer(session: SupabaseSession, userId: String) {
+        require(session.isOwner) { "Only the application owner can approve device changes." }
+        val response = JSONObject(
+            execute(
+                "/functions/v1/owner-manage-device-transfers",
+                "POST",
+                session.accessToken,
+                JSONObject().put("action", "approve").put("user_id", userId)
+            )
+        )
+        if (!response.optBoolean("approved", false)) {
+            throw IllegalStateException(response.optString("error").ifBlank { "Could not approve device transfer." })
+        }
     }
 
     fun setMemberActive(session: SupabaseSession, membershipId: String, active: Boolean) {
