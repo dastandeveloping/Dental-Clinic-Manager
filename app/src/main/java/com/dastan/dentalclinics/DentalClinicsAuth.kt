@@ -82,6 +82,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -113,6 +115,36 @@ internal data class SupabaseSession(
 }
 
 internal class AuthDeniedException(message: String) : IllegalStateException(message)
+
+/**
+ * Resolves a clinic's effective access from server-owned subscription fields.
+ * Owner grants are time-bounded or permanent; the standard customer trial is 14 days.
+ */
+internal fun effectiveClinicSubscriptionStatus(
+    accessType: String,
+    storedStatus: String,
+    trialEndsAt: String?,
+    accessEndsAt: String?,
+    nowEpochSeconds: Long = System.currentTimeMillis() / 1000L
+): String {
+    fun isFuture(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val expiry = runCatching { Instant.parse(value).epochSecond }
+            .recoverCatching { OffsetDateTime.parse(value).toEpochSecond() }
+            .getOrNull() ?: return false
+        return expiry > nowEpochSeconds
+    }
+
+    return when (accessType.uppercase()) {
+        "OWNER_UNLIMITED" -> "ACTIVE"
+        "OWNER_CUSTOM" -> if (isFuture(accessEndsAt)) "ACTIVE" else "READ_ONLY"
+        "STANDARD_TRIAL" -> if (isFuture(trialEndsAt)) "TRIALING" else "READ_ONLY"
+        else -> when (storedStatus.uppercase()) {
+            "ACTIVE", "SUSPENDED" -> storedStatus.uppercase()
+            else -> if (isFuture(trialEndsAt)) "TRIALING" else "READ_ONLY"
+        }
+    }
+}
 
 internal object ActiveCloudSession {
     @Volatile
@@ -336,12 +368,24 @@ private object SupabaseMultiRoleAuth {
 
         val subStatusByClinic = runCatching {
             val subs = JSONArray(
-                request("/rest/v1/clinic_subscriptions?select=clinic_id,status", "GET", base.accessToken)
+                request(
+                    "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at",
+                    "GET",
+                    base.accessToken
+                )
             )
             buildMap {
                 for (i in 0 until subs.length()) {
                     val obj = subs.optJSONObject(i) ?: continue
-                    put(obj.optString("clinic_id"), obj.optString("status", "TRIALING"))
+                    put(
+                        obj.optString("clinic_id"),
+                        effectiveClinicSubscriptionStatus(
+                            accessType = obj.optString("access_type", "STANDARD_TRIAL"),
+                            storedStatus = obj.optString("status", "TRIALING"),
+                            trialEndsAt = obj.optString("trial_ends_at"),
+                            accessEndsAt = obj.optString("access_ends_at")
+                        )
+                    )
                 }
             }
         }.getOrDefault(emptyMap())
