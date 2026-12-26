@@ -94,7 +94,10 @@ internal data class AuthorizedClinic(
     val id: String,
     val name: String,
     val role: String,
-    val subscriptionStatus: String = "TRIALING"
+    val subscriptionStatus: String = "TRIALING",
+    val accessType: String = "STANDARD_TRIAL",
+    val trialEndsAt: String? = null,
+    val accessEndsAt: String? = null
 )
 
 internal data class SupabaseSession(
@@ -111,7 +114,15 @@ internal data class SupabaseSession(
         get() = clinics.firstOrNull { it.id == activeClinicId } ?: clinics.firstOrNull()
 
     val isReadOnly: Boolean
-        get() = !isOwner && activeClinic?.subscriptionStatus in setOf("READ_ONLY", "SUSPENDED")
+        get() {
+            val clinic = activeClinic ?: return false
+            return !isOwner && effectiveClinicSubscriptionStatus(
+                accessType = clinic.accessType,
+                storedStatus = clinic.subscriptionStatus,
+                trialEndsAt = clinic.trialEndsAt,
+                accessEndsAt = clinic.accessEndsAt
+            ) in setOf("READ_ONLY", "SUSPENDED")
+        }
 }
 
 internal class AuthDeniedException(message: String) : IllegalStateException(message)
@@ -190,6 +201,9 @@ private class EncryptedSessionStore(context: Context) {
                     .put("name", c.name)
                     .put("role", c.role)
                     .put("subscriptionStatus", c.subscriptionStatus)
+                    .put("accessType", c.accessType)
+                    .put("trialEndsAt", c.trialEndsAt)
+                    .put("accessEndsAt", c.accessEndsAt)
             )
         }
         val plain = JSONObject().apply {
@@ -228,7 +242,10 @@ private class EncryptedSessionStore(context: Context) {
                             id = obj.optString("id"),
                             name = obj.optString("name"),
                             role = obj.optString("role", "DENTIST"),
-                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING")
+                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING"),
+                            accessType = obj.optString("accessType", "STANDARD_TRIAL"),
+                            trialEndsAt = obj.optString("trialEndsAt").takeUnless { it.isBlank() || it == "null" },
+                            accessEndsAt = obj.optString("accessEndsAt").takeUnless { it.isBlank() || it == "null" }
                         )
                     )
                 }
@@ -373,18 +390,10 @@ private object SupabaseMultiRoleAuth {
                 base.accessToken
             )
         )
-        val subStatusByClinic = buildMap<String, String> {
+        val subscriptionByClinic = buildMap<String, JSONObject> {
             for (i in 0 until subs.length()) {
                 val obj = subs.optJSONObject(i) ?: continue
-                put(
-                    obj.optString("clinic_id"),
-                    effectiveClinicSubscriptionStatus(
-                        accessType = obj.optString("access_type", "STANDARD_TRIAL"),
-                        storedStatus = obj.optString("status", "READ_ONLY"),
-                        trialEndsAt = obj.optString("trial_ends_at"),
-                        accessEndsAt = obj.optString("access_ends_at")
-                    )
-                )
+                put(obj.optString("clinic_id"), obj)
             }
         }
 
@@ -393,12 +402,20 @@ private object SupabaseMultiRoleAuth {
                 val c = clinicRows.optJSONObject(i) ?: continue
                 val id = c.optString("id")
                 val role = if (isOwner) "OWNER" else roleByClinic[id] ?: continue
+                val subscription = subscriptionByClinic[id]
+                val accessType = subscription?.optString("access_type", "STANDARD_TRIAL") ?: "STANDARD_TRIAL"
+                val storedStatus = subscription?.optString("status", "READ_ONLY") ?: "READ_ONLY"
+                val trialEndsAt = subscription?.optString("trial_ends_at")?.takeUnless { it.isBlank() || it == "null" }
+                val accessEndsAt = subscription?.optString("access_ends_at")?.takeUnless { it.isBlank() || it == "null" }
                 add(
                     AuthorizedClinic(
                         id = id,
                         name = c.optString("name", "Clinic"),
                         role = role,
-                        subscriptionStatus = subStatusByClinic[id] ?: "READ_ONLY"
+                        subscriptionStatus = effectiveClinicSubscriptionStatus(accessType, storedStatus, trialEndsAt, accessEndsAt),
+                        accessType = accessType,
+                        trialEndsAt = trialEndsAt,
+                        accessEndsAt = accessEndsAt
                     )
                 )
             }
