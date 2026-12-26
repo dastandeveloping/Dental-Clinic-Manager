@@ -271,7 +271,7 @@ private class EncryptedSessionStore(context: Context) {
     }
 }
 
-internal object SupabaseMultiRoleAuth {
+private object SupabaseMultiRoleAuth {
     fun request(
         path: String,
         method: String,
