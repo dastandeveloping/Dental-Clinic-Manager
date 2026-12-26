@@ -271,7 +271,7 @@ private class EncryptedSessionStore(context: Context) {
     }
 }
 
-private object SupabaseMultiRoleAuth {
+internal object SupabaseMultiRoleAuth {
     fun request(
         path: String,
         method: String,
@@ -348,13 +348,18 @@ private object SupabaseMultiRoleAuth {
         )
     }
 
-    private fun loadAuthorizedAccess(base: SupabaseSession): SupabaseSession {
+    private fun loadAuthorizedAccess(base: SupabaseSession, deviceId: String, deviceLabel: String): SupabaseSession {
         val user = JSONObject(request("/auth/v1/user", "GET", base.accessToken))
         val authenticatedId = user.optString("id")
         val authenticatedEmail = user.optString("email").ifBlank { base.email }
         if (authenticatedId.isBlank() || !authenticatedId.equals(base.userId, ignoreCase = true)) {
             throw AuthDeniedException("The Supabase session identity could not be verified.")
         }
+        val deviceCheck = JSONObject()
+            .put("device_id", deviceId)
+            .put("device_label", deviceLabel)
+        request("/functions/v1/check-device-binding", "POST", base.accessToken, deviceCheck)
+
         val encodedId = URLEncoder.encode(authenticatedId, "UTF-8")
 
         val ownerRows = JSONArray(
@@ -432,16 +437,16 @@ private object SupabaseMultiRoleAuth {
         )
     }
 
-    fun signIn(email: String, password: String): SupabaseSession {
+    fun signIn(email: String, password: String, deviceId: String, deviceLabel: String): SupabaseSession {
         require(email.isNotBlank() && password.isNotBlank()) { "Enter your email and password." }
         val body = JSONObject().put("email", email.trim()).put("password", password)
         val rawSession = parseTokenResponse(
             JSONObject(request("/auth/v1/token?grant_type=password", "POST", body = body))
         )
-        return loadAuthorizedAccess(rawSession)
+        return loadAuthorizedAccess(rawSession, deviceId, deviceLabel)
     }
 
-    fun restoreOrRefresh(store: EncryptedSessionStore): Pair<SupabaseSession?, Boolean> {
+    fun restoreOrRefresh(store: EncryptedSessionStore, deviceId: String, deviceLabel: String): Pair<SupabaseSession?, Boolean> {
         val cached = store.read() ?: return Pair(null, false)
         return try {
             var session = cached
@@ -454,7 +459,7 @@ private object SupabaseMultiRoleAuth {
                 )
                 session = refreshed.copy(activeClinicId = cached.activeClinicId)
             }
-            val verified = loadAuthorizedAccess(session)
+            val verified = loadAuthorizedAccess(session, deviceId, deviceLabel)
             store.save(verified)
             Pair(verified, false)
         } catch (denied: AuthDeniedException) {
@@ -469,10 +474,29 @@ private object SupabaseMultiRoleAuth {
         }
     }
 
+    fun refreshAuthorizedAccess(base: SupabaseSession, deviceId: String, deviceLabel: String): SupabaseSession =
+        loadAuthorizedAccess(base, deviceId, deviceLabel)
+
     fun signOutServerSide(accessToken: String?) {
         if (accessToken.isNullOrBlank()) return
         runCatching { request("/auth/v1/logout", "POST", accessToken) }
     }
+}
+
+internal fun refreshOwnerSessionAfterClinicChange(
+    context: Context,
+    preferredClinicId: String? = null
+): SupabaseSession {
+    val current = ActiveCloudSession.current ?: throw IllegalStateException("Sign in as the application owner first.")
+    require(current.isOwner) { "Only the application owner can create clinics." }
+    val refreshed = SupabaseMultiRoleAuth.refreshAuthorizedAccess(
+        current.copy(activeClinicId = preferredClinicId ?: current.activeClinicId),
+        ClinicDeviceIdentity.id(),
+        ClinicDeviceIdentity.label()
+    )
+    ActiveCloudSession.current = refreshed
+    EncryptedSessionStore(context).save(refreshed)
+    return refreshed
 }
 
 @Composable
@@ -498,7 +522,9 @@ internal fun ClinicApp() {
 
     LaunchedEffect(Unit) {
         val restored = withContext(Dispatchers.IO) {
-            runCatching { SupabaseMultiRoleAuth.restoreOrRefresh(store) }
+            runCatching {
+                SupabaseMultiRoleAuth.restoreOrRefresh(store, ClinicDeviceIdentity.id(), ClinicDeviceIdentity.label())
+            }
         }
         restored.onSuccess { (loaded, isOffline) ->
             session = loaded
@@ -805,7 +831,14 @@ internal fun ClinicApp() {
                                         errorMessage = null
                                         scope.launch {
                                             val result = withContext(Dispatchers.IO) {
-                                                runCatching { SupabaseMultiRoleAuth.signIn(email, password) }
+                                                runCatching {
+                                                    SupabaseMultiRoleAuth.signIn(
+                                                        email,
+                                                        password,
+                                                        ClinicDeviceIdentity.id(),
+                                                        ClinicDeviceIdentity.label()
+                                                    )
+                                                }
                                             }
                                             result.onSuccess { verified ->
                                                 store.save(verified)
