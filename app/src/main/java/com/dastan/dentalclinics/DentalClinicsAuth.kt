@@ -625,7 +625,7 @@ internal fun ClinicApp() {
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(22.dp))
 
                     // Elevated modern sign-in card
                     Surface(
@@ -670,7 +670,7 @@ internal fun ClinicApp() {
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = MaterialTheme.colorScheme.secondary,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                        unfocusedBorderColor = Color(0xFFCAD6E2)
                                     )
                                 )
                                 Spacer(Modifier.height(14.dp))
@@ -764,8 +764,10 @@ internal fun ClinicApp() {
                                     enabled = !busy && email.isNotBlank() && password.isNotBlank(),
                                     shape = RoundedCornerShape(16.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = ClinicNavy,
-                                        contentColor = Color.White
+                                        containerColor = ClinicTeal,
+                                        contentColor = Color.White,
+                                        disabledContainerColor = Color(0xFFE3E9EF),
+                                        disabledContentColor = Color(0xFF8493A3)
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -826,7 +828,7 @@ internal fun ClinicApp() {
                         }
                     }
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier
                             .widthIn(max = 420.dp)
@@ -850,7 +852,7 @@ internal fun ClinicApp() {
                             textAlign = TextAlign.Start
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
