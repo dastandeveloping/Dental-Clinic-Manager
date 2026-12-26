@@ -30,7 +30,7 @@ Deno.serve(async (request: Request) => {
 
   if (!/^[A-Za-z0-9_-]{40,50}$/.test(token) ||
       fullName.length < 1 || fullName.length > 160 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       password.length < 6 || password.length > 128 ||
       phone.length > 40 || specialty.length > 120) {
     return reply(400, { error: "Enter a valid invitation, full name, email, and password (at least 6 characters)" });
