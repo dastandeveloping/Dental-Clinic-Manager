@@ -325,10 +325,14 @@ internal object ClinicTeamApi {
         require(session.isOwner) { "Only the application owner can rename clinics." }
         val name = clinicName.trim()
         require(name.isNotBlank() && name.length <= 160) { "Enter a clinic name (1–160 characters)." }
-        val payload = JSONObject()
-            .put("p_clinic_id", clinicId)
-            .put("p_name", name)
-        execute("/rest/v1/rpc/update_clinic_name_for_owner", "POST", session.accessToken, payload)
+        val encodedId = URLEncoder.encode(clinicId, "UTF-8")
+        val payload = JSONObject().put("name", name)
+        execute(
+            "/rest/v1/clinics?id=eq.$encodedId",
+            "PATCH",
+            session.accessToken,
+            payload
+        )
     }
 
     fun createOwnerClinic(session: SupabaseSession, clinicName: String): String {
