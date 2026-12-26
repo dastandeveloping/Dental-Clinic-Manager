@@ -54,7 +54,8 @@ private data class OwnerClinicAccessRow(
     val accessType: String,
     val trialEndsAt: String,
     val accessEndsAt: String,
-    val accessNote: String
+    val accessNote: String,
+    val platformExempt: Boolean
 )
 
 private object OwnerClinicAccessApi {
@@ -102,7 +103,7 @@ private object OwnerClinicAccessApi {
         ))
         val subscriptions = JSONArray(request(
             session,
-            "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at,access_note",
+            "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at,access_note,platform_exempt",
             "GET"
         ))
         val byClinic = buildMap<String, JSONObject> {
@@ -124,7 +125,8 @@ private object OwnerClinicAccessApi {
                         accessType = sub?.optString("access_type", "STANDARD_TRIAL") ?: "STANDARD_TRIAL",
                         trialEndsAt = sub?.optString("trial_ends_at").orEmpty(),
                         accessEndsAt = sub?.optString("access_ends_at").orEmpty(),
-                        accessNote = sub?.optString("access_note").orEmpty()
+                        accessNote = sub?.optString("access_note").orEmpty(),
+                        platformExempt = sub?.optBoolean("platform_exempt", false) ?: false
                     )
                 )
             }
@@ -238,65 +240,68 @@ internal fun OwnerAccessManagementPanel(session: SupabaseSession) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
-                        if (clinic.accessType == "OWNER_UNLIMITED") {
-                            Text("Unlimited access · no expiry", style = MaterialTheme.typography.bodySmall)
-                        } else if (clinic.accessType == "OWNER_CUSTOM") {
-                            Text("Special access ends: ${clinic.accessEndsAt.take(10)}", style = MaterialTheme.typography.bodySmall)
+                        if (clinic.platformExempt) {
+                            Text(
+                                "Platform-owner clinic · permanently exempt",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         } else {
-                            Text("Standard trial ends: ${clinic.trialEndsAt.take(10)}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        OutlinedTextField(
-                            value = days,
-                            onValueChange = { days = it.filter(Char::isDigit).take(5) },
-                            label = { Text("Custom access days") },
-                            supportingText = { Text("Example: 365 = one year; maximum 36500 days.") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = note,
-                            onValueChange = { note = it.take(500) },
-                            label = { Text("Private note (e.g. Family / Friend)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    val count = days.toIntOrNull()
-                                    if (count == null || count !in 1..36500) {
-                                        error = "Enter a duration between 1 and 36500 days."
-                                    } else {
-                                        perform(clinic.clinicId) {
-                                            OwnerClinicAccessApi.grant(session, clinic.clinicId, "CUSTOM_DAYS", count, note)
-                                        }
-                                    }
-                                },
-                                enabled = busyClinicId == null
-                            ) {
-                                Text("Grant days")
+                            if (clinic.accessType == "OWNER_UNLIMITED") {
+                                Text("Unlimited access · no expiry", style = MaterialTheme.typography.bodySmall)
+                            } else if (clinic.accessType == "OWNER_CUSTOM") {
+                                Text("Special access ends: ${clinic.accessEndsAt.take(10)}", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                Text("Standard 14-day trial ends: ${clinic.trialEndsAt.take(10)}", style = MaterialTheme.typography.bodySmall)
                             }
-                            FilledTonalButton(
-                                onClick = {
-                                    perform(clinic.clinicId) {
-                                        OwnerClinicAccessApi.grant(session, clinic.clinicId, "UNLIMITED", null, note)
-                                    }
-                                },
-                                enabled = busyClinicId == null
-                            ) {
-                                Text("Unlimited")
-                            }
-                        }
-                        if (clinic.accessType == "OWNER_CUSTOM" || clinic.accessType == "OWNER_UNLIMITED") {
-                            OutlinedButton(
-                                onClick = {
-                                    perform(clinic.clinicId) { OwnerClinicAccessApi.revoke(session, clinic.clinicId) }
-                                },
-                                enabled = busyClinicId == null,
+                            OutlinedTextField(
+                                value = days,
+                                onValueChange = { days = it.filter(Char::isDigit).take(5) },
+                                label = { Text("Custom access days") },
+                                supportingText = { Text("Example: 365 = one year; maximum 36500 days.") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Revoke special access")
+                            )
+                            OutlinedTextField(
+                                value = note,
+                                onValueChange = { note = it.take(500) },
+                                label = { Text("Private note (e.g. Family / Friend)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        val count = days.toIntOrNull()
+                                        if (count == null || count !in 1..36500) {
+                                            error = "Enter a duration between 1 and 36500 days."
+                                        } else {
+                                            perform(clinic.clinicId) {
+                                                OwnerClinicAccessApi.grant(session, clinic.clinicId, "CUSTOM_DAYS", count, note)
+                                            }
+                                        }
+                                    },
+                                    enabled = busyClinicId == null
+                                ) { Text("Grant days") }
+                                FilledTonalButton(
+                                    onClick = {
+                                        perform(clinic.clinicId) {
+                                            OwnerClinicAccessApi.grant(session, clinic.clinicId, "UNLIMITED", null, note)
+                                        }
+                                    },
+                                    enabled = busyClinicId == null
+                                ) { Text("Unlimited") }
+                            }
+                            if (clinic.accessType == "OWNER_CUSTOM" || clinic.accessType == "OWNER_UNLIMITED") {
+                                OutlinedButton(
+                                    onClick = {
+                                        perform(clinic.clinicId) { OwnerClinicAccessApi.revoke(session, clinic.clinicId) }
+                                    },
+                                    enabled = busyClinicId == null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Revoke special access") }
                             }
                         }
                         if (busyClinicId == clinic.clinicId) {
