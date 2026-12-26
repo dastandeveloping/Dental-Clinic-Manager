@@ -708,7 +708,7 @@ internal fun ClinicApp() {
                                     },
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = MaterialTheme.colorScheme.secondary,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                        unfocusedBorderColor = Color(0xFFCAD6E2)
                                     )
                                 )
 
