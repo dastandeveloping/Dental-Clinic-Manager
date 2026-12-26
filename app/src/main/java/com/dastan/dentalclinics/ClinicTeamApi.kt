@@ -210,7 +210,7 @@ internal object ClinicTeamApi {
             .put("phone", phone.trim())
             .put("specialty", specialty.trim())
         val res = JSONObject(
-            execute("/functions/v1/invite-clinic-member", "POST", session.accessToken, payload)
+            execute("/functions/v1/bright-action", "POST", session.accessToken, payload)
         )
         val err = res.optString("error")
         if (err.isNotBlank()) throw IllegalStateException(err)
@@ -268,12 +268,17 @@ internal object ClinicTeamApi {
             .put("password", password)
             .put("phone", phone.trim())
             .put("specialty", specialty.trim())
-        execute(
-            path = "/functions/v1/accept-invitation",
-            method = "POST",
-            accessToken = SupabaseConfig.PUBLISHABLE_KEY,
-            body = payload
+        val response = JSONObject(
+            execute(
+                path = "/functions/v1/accept-invitation",
+                method = "POST",
+                accessToken = SupabaseConfig.PUBLISHABLE_KEY,
+                body = payload
+            )
         )
+        if (!response.optBoolean("accepted", false)) {
+            throw IllegalStateException(response.optString("message").ifBlank { "Invitation was not accepted." })
+        }
     }
 
     fun updateMemberProfile(
