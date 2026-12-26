@@ -421,6 +421,9 @@ private fun OwnerClinicManagementPanel(
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var feedbackIsError by remember { mutableStateOf(false) }
+    var editingClinicId by remember { mutableStateOf<String?>(null) }
+    var editingClinicName by remember { mutableStateOf("") }
+    var renameBusy by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -465,8 +468,13 @@ private fun OwnerClinicManagementPanel(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(clinic.name, fontWeight = FontWeight.SemiBold)
+                            val clinicAccessLabel = when (clinic.accessType) {
+                                "OWNER_UNLIMITED" -> L("Permanent owner clinic")
+                                "OWNER_CUSTOM" -> L("Owner-managed special access")
+                                else -> L("Customer clinic")
+                            }
                             Text(
-                                L("Permanent owner clinic"),
+                                clinicAccessLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary
                             )
@@ -478,6 +486,64 @@ private fun OwnerClinicManagementPanel(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                        IconButton(
+                            onClick = {
+                                editingClinicId = clinic.id
+                                editingClinicName = clinic.name
+                                feedback = null
+                            }
+                        ) {
+                            Icon(
+                                Icons.Outlined.Edit,
+                                contentDescription = L("Rename clinic"),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                if (editingClinicId == clinic.id) {
+                    OutlinedTextField(
+                        value = editingClinicName,
+                        onValueChange = { editingClinicName = it.take(160) },
+                        label = { Text(L("Clinic name")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { editingClinicId = null; editingClinicName = "" },
+                            enabled = !renameBusy,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(L("Cancel")) }
+                        Button(
+                            onClick = {
+                                renameBusy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            ClinicTeamApi.updateOwnerClinicName(session, clinic.id, editingClinicName)
+                                            refreshOwnerSessionAfterClinicChange(context, session.activeClinicId)
+                                        }
+                                    }
+                                    result.onSuccess {
+                                        editingClinicId = null
+                                        editingClinicName = ""
+                                        feedbackIsError = false
+                                        feedback = lStr("Clinic name updated.")
+                                        onSessionChanged()
+                                    }.onFailure {
+                                        feedbackIsError = true
+                                        feedback = it.localizedMessage ?: lStr("Could not rename clinic.")
+                                    }
+                                    renameBusy = false
+                                }
+                            },
+                            enabled = !renameBusy && editingClinicName.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (renameBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Text(L("Save name"))
                         }
                     }
                 }
