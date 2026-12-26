@@ -438,6 +438,11 @@ internal fun JoinWithInviteDialog(
                         busy = false
                         res.onSuccess {
                             PendingInviteBridge.clear()
+                            android.widget.Toast.makeText(
+                                context,
+                                lStr("Your account is created. Check your email if confirmation is required, then sign in. The clinic Manager must approve your request."),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
                             onAccepted(email.trim())
                         }.onFailure { err ->
                             feedback = err.localizedMessage ?: lStr("Could not accept invite directly.")

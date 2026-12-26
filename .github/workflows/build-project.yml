@@ -2,10 +2,14 @@ name: Build DentalClinics Signed APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
       - dental-clinics-online-offline
+      - dentalclinics-invitations-development
 
 permissions:
   contents: read
@@ -55,6 +59,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
 
       - name: Build signed Release APK
         env:

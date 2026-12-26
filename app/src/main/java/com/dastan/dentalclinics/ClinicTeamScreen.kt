@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -344,26 +345,30 @@ internal fun ClinicTeamScreen(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = inviteName,
-                        onValueChange = { inviteName = it },
-                        label = { Text(L("Full name")) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = inviteEmail,
-                        onValueChange = { inviteEmail = it },
-                        label = {
-                            Text(if (inviteTab == 0) L("Email (optional)") else L("Email address *"))
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (inviteTab == 1) {
+                    if (inviteTab == 0) {
+                        Text(
+                            L("Create a shareable link. The dentist will enter their own details and submit a request to join this clinic."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = inviteName,
+                            onValueChange = { inviteName = it },
+                            label = { Text(L("Full name *")) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = inviteEmail,
+                            onValueChange = { inviteEmail = it },
+                            label = { Text(L("Email address *")) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         OutlinedTextField(
                             value = invitePhone,
                             onValueChange = { invitePhone = it },
@@ -384,8 +389,10 @@ internal fun ClinicTeamScreen(
                     }
 
                     val canSubmit = !inviteBusy && (
-                        if (inviteTab == 0) true else inviteName.isNotBlank() && inviteEmail.contains("@")
-                        )
+                        inviteTab == 0 ||
+                            (inviteName.isNotBlank() &&
+                                Patterns.EMAIL_ADDRESS.matcher(inviteEmail.trim()).matches())
+                    )
 
                     Button(
                         onClick = {
@@ -398,9 +405,7 @@ internal fun ClinicTeamScreen(
                                         if (inviteTab == 0) {
                                             ClinicTeamApi.createInviteLink(
                                                 session = session,
-                                                clinicId = activeClinic.id,
-                                                fullName = inviteName,
-                                                email = inviteEmail
+                                                clinicId = activeClinic.id
                                             )
                                         } else {
                                             ClinicTeamApi.sendDirectInvite(
@@ -423,11 +428,11 @@ internal fun ClinicTeamScreen(
                                         feedback = lStr("Single-use invite link ready (expires in 72h). Share it privately.")
                                     } else {
                                         feedback = "${lStr("Invitation sent to")} ${inviteEmail.trim()}."
-                                        invitePhone = ""
-                                        inviteSpecialty = ""
                                     }
                                     inviteName = ""
                                     inviteEmail = ""
+                                    invitePhone = ""
+                                    inviteSpecialty = ""
                                     loadTeam()
                                 }.onFailure {
                                     feedbackIsError = true

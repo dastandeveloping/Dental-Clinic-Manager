@@ -200,6 +200,11 @@ internal fun ClinicBackupScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    L("Google Drive is optional. Choose a Google account in the Android save dialog. It can be different from your DentalClinics sign-in email."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
                 if (!lastBackupAt.isNullOrBlank()) {
                     InfoPillRow(Icons.Outlined.CloudDone, "${L("Last backup")}: $lastBackupAt", ClinicTeal)
                 }

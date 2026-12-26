@@ -217,6 +217,10 @@ internal fun ClinicAccountsPage(
             }
         }
 
+        session?.takeIf { it.isOwner }?.let { ownerSession ->
+            OwnerAccessManagementPanel(session = ownerSession)
+        }
+
         // Cloud verification badge
         Surface(
             color = if (activeClinic != null) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,

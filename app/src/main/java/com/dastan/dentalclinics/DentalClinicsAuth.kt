@@ -82,6 +82,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -92,7 +94,10 @@ internal data class AuthorizedClinic(
     val id: String,
     val name: String,
     val role: String,
-    val subscriptionStatus: String = "TRIALING"
+    val subscriptionStatus: String = "TRIALING",
+    val accessType: String = "STANDARD_TRIAL",
+    val trialEndsAt: String? = null,
+    val accessEndsAt: String? = null
 )
 
 internal data class SupabaseSession(
@@ -109,10 +114,48 @@ internal data class SupabaseSession(
         get() = clinics.firstOrNull { it.id == activeClinicId } ?: clinics.firstOrNull()
 
     val isReadOnly: Boolean
-        get() = !isOwner && activeClinic?.subscriptionStatus in setOf("READ_ONLY", "SUSPENDED")
+        get() {
+            val clinic = activeClinic ?: return false
+            return !isOwner && effectiveClinicSubscriptionStatus(
+                accessType = clinic.accessType,
+                storedStatus = clinic.subscriptionStatus,
+                trialEndsAt = clinic.trialEndsAt,
+                accessEndsAt = clinic.accessEndsAt
+            ) in setOf("READ_ONLY", "SUSPENDED")
+        }
 }
 
 internal class AuthDeniedException(message: String) : IllegalStateException(message)
+
+/**
+ * Resolves a clinic's effective access from server-owned subscription fields.
+ * Owner grants are time-bounded or permanent; the standard customer trial is 14 days.
+ */
+internal fun effectiveClinicSubscriptionStatus(
+    accessType: String,
+    storedStatus: String,
+    trialEndsAt: String?,
+    accessEndsAt: String?,
+    nowEpochSeconds: Long = System.currentTimeMillis() / 1000L
+): String {
+    fun isFuture(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val expiry = runCatching { Instant.parse(value).epochSecond }
+            .recoverCatching { OffsetDateTime.parse(value).toEpochSecond() }
+            .getOrNull() ?: return false
+        return expiry > nowEpochSeconds
+    }
+
+    return when (accessType.uppercase()) {
+        "OWNER_UNLIMITED" -> "ACTIVE"
+        "OWNER_CUSTOM" -> if (isFuture(accessEndsAt)) "ACTIVE" else "READ_ONLY"
+        "STANDARD_TRIAL" -> if (isFuture(trialEndsAt)) "TRIALING" else "READ_ONLY"
+        else -> when (storedStatus.uppercase()) {
+            "ACTIVE", "SUSPENDED" -> storedStatus.uppercase()
+            else -> if (isFuture(trialEndsAt)) "TRIALING" else "READ_ONLY"
+        }
+    }
+}
 
 internal object ActiveCloudSession {
     @Volatile
@@ -158,6 +201,9 @@ private class EncryptedSessionStore(context: Context) {
                     .put("name", c.name)
                     .put("role", c.role)
                     .put("subscriptionStatus", c.subscriptionStatus)
+                    .put("accessType", c.accessType)
+                    .put("trialEndsAt", c.trialEndsAt)
+                    .put("accessEndsAt", c.accessEndsAt)
             )
         }
         val plain = JSONObject().apply {
@@ -196,7 +242,10 @@ private class EncryptedSessionStore(context: Context) {
                             id = obj.optString("id"),
                             name = obj.optString("name"),
                             role = obj.optString("role", "DENTIST"),
-                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING")
+                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING"),
+                            accessType = obj.optString("accessType", "STANDARD_TRIAL"),
+                            trialEndsAt = obj.optString("trialEndsAt").takeUnless { it.isBlank() || it == "null" },
+                            accessEndsAt = obj.optString("accessEndsAt").takeUnless { it.isBlank() || it == "null" }
                         )
                     )
                 }
@@ -334,29 +383,39 @@ private object SupabaseMultiRoleAuth {
             request("/rest/v1/clinics?select=id,name&order=created_at.asc", "GET", base.accessToken)
         )
 
-        val subStatusByClinic = runCatching {
-            val subs = JSONArray(
-                request("/rest/v1/clinic_subscriptions?select=clinic_id,status", "GET", base.accessToken)
+        val subs = JSONArray(
+            request(
+                "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at",
+                "GET",
+                base.accessToken
             )
-            buildMap {
-                for (i in 0 until subs.length()) {
-                    val obj = subs.optJSONObject(i) ?: continue
-                    put(obj.optString("clinic_id"), obj.optString("status", "TRIALING"))
-                }
+        )
+        val subscriptionByClinic = buildMap<String, JSONObject> {
+            for (i in 0 until subs.length()) {
+                val obj = subs.optJSONObject(i) ?: continue
+                put(obj.optString("clinic_id"), obj)
             }
-        }.getOrDefault(emptyMap())
+        }
 
         val clinics = buildList {
             for (i in 0 until clinicRows.length()) {
                 val c = clinicRows.optJSONObject(i) ?: continue
                 val id = c.optString("id")
                 val role = if (isOwner) "OWNER" else roleByClinic[id] ?: continue
+                val subscription = subscriptionByClinic[id]
+                val accessType = subscription?.optString("access_type", "STANDARD_TRIAL") ?: "STANDARD_TRIAL"
+                val storedStatus = subscription?.optString("status", "READ_ONLY") ?: "READ_ONLY"
+                val trialEndsAt = subscription?.optString("trial_ends_at")?.takeUnless { it.isBlank() || it == "null" }
+                val accessEndsAt = subscription?.optString("access_ends_at")?.takeUnless { it.isBlank() || it == "null" }
                 add(
                     AuthorizedClinic(
                         id = id,
                         name = c.optString("name", "Clinic"),
                         role = role,
-                        subscriptionStatus = subStatusByClinic[id] ?: "TRIALING"
+                        subscriptionStatus = effectiveClinicSubscriptionStatus(accessType, storedStatus, trialEndsAt, accessEndsAt),
+                        accessType = accessType,
+                        trialEndsAt = trialEndsAt,
+                        accessEndsAt = accessEndsAt
                     )
                 )
             }

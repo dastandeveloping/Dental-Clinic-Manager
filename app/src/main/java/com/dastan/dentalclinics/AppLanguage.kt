@@ -63,6 +63,7 @@ private val KURDISH_PHRASES: Map<String, String> = mapOf(
     "Your session expired. Please sign in again." to "دانیشتنەکەت بەسەرچوو. تکایە دووبارە بچۆ ژوورەوە.",
     "Sign-in failed. Check your connection and credentials." to "چوونەژوورەوە سەرکەوتوو نەبوو. پەیوەندی و زانیارییەکانت بپشکنە.",
     "Your account is not yet assigned to an active clinic. Ask your clinic Manager for approval." to "هەژمارەکەت هێشتا بە هیچ کلینیکێکی چالاکەوە نەبەستراوەتەوە. داوای پەسەندکردن لە بەڕێوەبەر بکە.",
+    "Your account is created. Check your email if confirmation is required, then sign in. The clinic Manager must approve your request." to "هەژمارەکەت دروست کرا. ئەگەر پشتڕاستکردنەوەی ئیمەیڵ پێویست بوو، ئیمەیڵەکەت بپشکنە، پاشان بچۆ ژوورەوە. بەڕێوەبەری کلینیک دەبێت داواکارییەکەت پەسەند بکات.",
 
     // Dashboard
     "Welcome back" to "بەخێربێیتەوە",
@@ -132,6 +133,10 @@ private val KURDISH_PHRASES: Map<String, String> = mapOf(
     // Exit Dialog
     "Exit Dental Clinic Manager?" to "دەتەوێت لە بەرنامە دەربچیت؟",
     "Are you sure you want to close the app?" to "دڵنیایت دەتەوێت بەرنامەکە دابخەیت؟",
+    "Log out?" to "دڵنیایت دەتەوێت بچیتە دەرەوە؟",
+    "Are you sure you want to log out? You will need to sign in again to access your clinic." to "دڵنیایت دەتەوێت بچیتە دەرەوە؟ بۆ دەستگەیشتنەوە بە کلینیکەکەت پێویستە دووبارە بچیتە ژوورەوە.",
+    "Create a shareable link. The dentist will enter their own details and submit a request to join this clinic." to "بەستەرێکی هاوبەشکردن دروست بکە. ددانپزیشک زانیارییەکانی خۆی دەنووسێت و داوای پەیوەستبوون بە کلینیکەکە دەکات.",
+    "Google Drive is optional. Choose a Google account in the Android save dialog. It can be different from your DentalClinics sign-in email." to "پاشەکەوتی Google Drive هەڵبژاردەییە. لە پەنجەرەی پاشەکەوتی ئەندرۆید هەژمارێکی Google هەڵبژێرە؛ دەتوانێت جیاواز بێت لە ئیمەیڵی چوونەژوورەوەی DentalClinics.",
 
     // Patient List, Sorting & Import
     "📂  Import Patient Data (JSON)" to "📂  هاوردەکردنی داتای نەخۆش (JSON)",
@@ -537,6 +542,7 @@ private val ARABIC_PHRASES: Map<String, String> = mapOf(
     "Your session expired. Please sign in again." to "انتهت جلستك. يرجى تسجيل الدخول مجدداً.",
     "Sign-in failed. Check your connection and credentials." to "فشل تسجيل الدخول. تحقق من الاتصال والبيانات.",
     "Your account is not yet assigned to an active clinic. Ask your clinic Manager for approval." to "حسابك غير مرتبط بعيادة نشطة بعد. اطلب الموافقة من مدير العيادة.",
+    "Your account is created. Check your email if confirmation is required, then sign in. The clinic Manager must approve your request." to "تم إنشاء حسابك. تحقق من بريدك الإلكتروني إذا كان التأكيد مطلوباً، ثم سجّل الدخول. يجب على مدير العيادة الموافقة على طلب الانضمام.",
 
     // Dashboard
     "Welcome back" to "أهلاً بعودتك",
@@ -606,6 +612,10 @@ private val ARABIC_PHRASES: Map<String, String> = mapOf(
     // Exit Dialog
     "Exit Dental Clinic Manager?" to "هل تريد الخروج من التطبيق؟",
     "Are you sure you want to close the app?" to "هل أنت متأكد من إغلاق التطبيق؟",
+    "Log out?" to "هل تريد تسجيل الخروج؟",
+    "Are you sure you want to log out? You will need to sign in again to access your clinic." to "هل أنت متأكد من تسجيل الخروج؟ ستحتاج إلى تسجيل الدخول مرة أخرى للوصول إلى عيادتك.",
+    "Create a shareable link. The dentist will enter their own details and submit a request to join this clinic." to "أنشئ رابط دعوة للمشاركة. سيُدخل طبيب الأسنان بياناته بنفسه ويرسل طلب الانضمام إلى هذه العيادة.",
+    "Google Drive is optional. Choose a Google account in the Android save dialog. It can be different from your DentalClinics sign-in email." to "Google Drive اختياري. اختر حساب Google من نافذة الحفظ في Android، ويمكن أن يكون مختلفاً عن بريد تسجيل الدخول إلى DentalClinics.",
 
     // Patient List, Sorting & Import
     "📂  Import Patient Data (JSON)" to "📂  استيراد بيانات المرضى (JSON)",
