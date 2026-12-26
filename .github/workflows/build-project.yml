@@ -60,6 +60,9 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
+
       - name: Build signed Release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dental-clinic-upload.jks
