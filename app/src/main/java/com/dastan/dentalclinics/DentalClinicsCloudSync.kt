@@ -25,7 +25,8 @@ internal data class CloudPatientRecord(
     val email: String = "",
     val gender: String = "",
     val address: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val assignedDentistId: String = ""
 )
 
 internal data class CloudAppointmentRecord(
@@ -188,7 +189,7 @@ internal object DentalClinicsCloudSync {
     fun fetchPatients(session: SupabaseSession, clinicId: String): List<CloudPatientRecord> {
         val encoded = URLEncoder.encode(clinicId, "UTF-8")
         val raw = execute(
-            "/rest/v1/clinic_patients?clinic_id=eq.$encoded&archived_at=is.null&select=id,clinic_id,patient_code,full_name,date_of_birth,phone,second_phone,email,gender,address,notes&order=updated_at.desc&limit=500",
+            "/rest/v1/clinic_patients?clinic_id=eq.$encoded&archived_at=is.null&select=id,clinic_id,patient_code,full_name,date_of_birth,phone,second_phone,email,gender,address,notes,assigned_user_id&order=updated_at.desc&limit=500",
             "GET",
             session.accessToken
         )
@@ -208,7 +209,8 @@ internal object DentalClinicsCloudSync {
                         email = obj.optString("email"),
                         gender = obj.optString("gender"),
                         address = obj.optString("address"),
-                        notes = obj.optString("notes")
+                        notes = obj.optString("notes"),
+                        assignedDentistId = obj.optString("assigned_user_id").takeUnless { it == "null" }.orEmpty()
                     )
                 )
             }
@@ -226,6 +228,7 @@ internal object DentalClinicsCloudSync {
             .put("gender", normalizeGenderForCloud(patient.gender))
             .put("address", patient.address.trim())
             .put("notes", patient.notes.trim())
+            .put("assigned_user_id", patient.assignedDentistId.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
             .put("created_by", session.userId)
         normalizeIsoDateOrNull(patient.dateOfBirth)?.let { payload.put("date_of_birth", it) }
         execute(
@@ -405,7 +408,8 @@ internal object DentalClinicsCloudSync {
                     phone = p.phone,
                     secondPhone = p.phone2,
                     gender = p.gender,
-                    notes = p.notes
+                    notes = p.notes,
+                    assignedDentistId = p.assignedDentistId
                 )
             )
             patientsSent++
@@ -434,7 +438,8 @@ internal object DentalClinicsCloudSync {
                         phone = r.phone.trim(),
                         phone2 = r.secondPhone.trim(),
                         gender = formatGenderForLocal(r.gender),
-                        notes = r.notes.trim()
+                        notes = r.notes.trim(),
+                        assignedDentistId = r.assignedDentistId
                     )
                 )
                 patientsAdded++
@@ -444,12 +449,14 @@ internal object DentalClinicsCloudSync {
                 val mergedPhone2 = existing.phone2.ifBlank { r.secondPhone.trim() }
                 val mergedGender = existing.gender.ifBlank { formatGenderForLocal(r.gender) }
                 val mergedNotes = existing.notes.ifBlank { r.notes.trim() }
+                val mergedAssignedDentistId = existing.assignedDentistId.ifBlank { r.assignedDentistId }
                 if (
                     mergedDob != existing.dateOfBirth ||
                     mergedPhone != existing.phone ||
                     mergedPhone2 != existing.phone2 ||
                     mergedGender != existing.gender ||
-                    mergedNotes != existing.notes
+                    mergedNotes != existing.notes ||
+                    mergedAssignedDentistId != existing.assignedDentistId
                 ) {
                     dao.updatePatient(
                         existing.copy(
@@ -458,6 +465,7 @@ internal object DentalClinicsCloudSync {
                             phone2 = mergedPhone2,
                             gender = mergedGender,
                             notes = mergedNotes,
+                            assignedDentistId = mergedAssignedDentistId,
                             lastModified = System.currentTimeMillis()
                         )
                     )
