@@ -390,7 +390,7 @@ internal fun ClinicAppContent(
             showInvoiceDialog -> showInvoiceDialog = false
             showInvoiceServiceDialog -> showInvoiceServiceDialog = false
             paymentInvoice != null -> paymentInvoice = null
-            screen == "team" || screen == "backup" || screen == "reports" || screen == "settings" -> setScreen("more")
+            screen == "team" || screen == "backup" || screen == "dataManagement" || screen == "reports" || screen == "settings" -> setScreen("more")
             screen != "home" -> setScreen("home")
             else -> showExitDialog = true
         }
@@ -636,7 +636,6 @@ internal fun ClinicAppContent(
                             patients = patients,
                             archivedPatients = archivedPatients,
                             onAdd = { showPatientDialog = true },
-                            onImport = { patientJsonPicker.launch(arrayOf("application/json", "text/*", "*/*")) },
                             onArchive = { p -> scope.launch { dao.archivePatient(p.id); vm.markLocalDataChanged() } },
                             onRestore = { p -> scope.launch { dao.restorePatient(p.id); vm.markLocalDataChanged() } },
                             onOpen = { vm.openPatient(it) }
@@ -713,7 +712,7 @@ internal fun ClinicAppContent(
                         )
                         "more" -> MorePage(
                             onTeam = { setScreen("team") },
-                            onBackup = { setScreen("backup") },
+                            onDataManagement = { setScreen("dataManagement") },
                             onReports = { setScreen("reports") },
                             onSettings = { setScreen("settings") },
                             onPayments = { setScreen("payments") },
@@ -722,6 +721,11 @@ internal fun ClinicAppContent(
                             onCalculator = { setScreen("calculator") },
                             onCurrencyConverter = { setScreen("currencyConverter") },
                             onClinicAccounts = { setScreen("clinicAccounts") }
+                        )
+                        "dataManagement" -> DataManagementPage(
+                            onImportPatients = { patientJsonPicker.launch(arrayOf("application/json", "text/*", "*/*")) },
+                            onBackupRestore = { setScreen("backup") },
+                            onBack = { setScreen("more") }
                         )
                         "servicePrices" -> InvoiceServicePage(
                             services = invoiceServices,
@@ -1061,9 +1065,40 @@ internal fun ClinicAppContent(
 
 
 @Composable
+private fun DataManagementPage(
+    onImportPatients: () -> Unit,
+    onBackupRestore: () -> Unit,
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SubScreenHeader(title = L("Data Management"), onBack = onBack)
+        Text(
+            L("Import patient records and manage clinic backups."),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        ActionCard(
+            L("Import Patient Data (JSON)"),
+            onImportPatients,
+            Icons.Outlined.FolderOpen,
+            ClinicTeal
+        )
+        ActionCard(
+            L("Backup & Restore (Google Drive)"),
+            onBackupRestore,
+            Icons.Outlined.Backup,
+            ClinicNavy
+        )
+    }
+}
+
+@Composable
 private fun MorePage(
     onTeam: () -> Unit,
-    onBackup: () -> Unit,
+    onDataManagement: () -> Unit,
     onReports: () -> Unit,
     onSettings: () -> Unit,
     onPayments: () -> Unit,
@@ -1091,7 +1126,7 @@ private fun MorePage(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(4.dp))
-        ActionCard(L("Backup & Restore (Google Drive)"), onBackup, Icons.Outlined.Backup, ClinicTeal)
+        ActionCard(L("Data Management"), onDataManagement, Icons.Outlined.FolderOpen, ClinicTeal)
         ActionCard(L("Clinic Reports & Analytics"), onReports, Icons.Outlined.Analytics, Color(0xFF16A34A))
         ActionCard(L("Team & Invitations"), onTeam, Icons.Outlined.Groups, Color(0xFF2563EB))
         ActionCard(L("Payments · read only"), onPayments, Icons.Outlined.Payments, Color(0xFF0D9488))
@@ -1654,7 +1689,6 @@ private fun PatientPage(
     patients: List<Patient>,
     archivedPatients: List<Patient>,
     onAdd: () -> Unit,
-    onImport: () -> Unit,
     onArchive: (Patient) -> Unit,
     onRestore: (Patient) -> Unit,
     onOpen: (Patient) -> Unit
@@ -1697,11 +1731,6 @@ private fun PatientPage(
                     DropdownMenuItem(text = { Text(L("Date Modified")) }, onClick = { sortMode = "modified"; sortMenuExpanded = false })
                 }
             }
-        }
-        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(L("Import Patient Data (JSON)"))
         }
         OutlinedTextField(
             value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
