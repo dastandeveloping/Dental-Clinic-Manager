@@ -503,7 +503,7 @@ internal fun ClinicAppContent(
                                     Triple("more", "More", Icons.Filled.GridView to Icons.Outlined.GridView)
                                 ).forEach { (route, label, icons) ->
                                     val selected = screen == route ||
-                                        (route == "more" && screen in setOf("team", "payments", "media", "reports", "backup", "settings", "clinicAccounts", "servicePrices"))
+                                        (route == "more" && screen in setOf("team", "payments", "media", "reports", "backup", "dataManagement", "settings", "clinicAccounts", "servicePrices"))
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { setScreen(route) },
