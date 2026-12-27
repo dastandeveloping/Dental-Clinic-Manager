@@ -388,12 +388,13 @@ internal object DentalClinicsCloudSync {
         context: Context,
         session: SupabaseSession,
         clinicId: String,
-        dao: ClinicDao
+        dao: ClinicDao,
+        uploadLocalChanges: Boolean = true
     ): CloudSyncResult {
         // 1. Patients
         val localPatients = dao.allPatientsList()
         var patientsSent = 0
-        localPatients.filter { !it.archived }.forEach { p ->
+        if (uploadLocalChanges) localPatients.filter { !it.archived }.forEach { p ->
             upsertPatient(
                 session,
                 CloudPatientRecord(
@@ -475,7 +476,7 @@ internal object DentalClinicsCloudSync {
             remoteApptByKey[key] = r
         }
         var appointmentsSent = 0
-        localAppointments.forEach { a ->
+        if (uploadLocalChanges) localAppointments.forEach { a ->
             val title = a.reason.ifBlank { "Dental visit" }
             val key = "${a.patientName.trim().lowercase(Locale.US)}|${a.date.trim()}|${a.time.trim()}|${title.trim().lowercase(Locale.US)}"
             val existingRemote = remoteApptByKey[key]
@@ -547,7 +548,7 @@ internal object DentalClinicsCloudSync {
             remoteByRef[ref] = r
         }
         var invoicesSent = 0
-        localInvoices.forEach { inv ->
+        if (uploadLocalChanges) localInvoices.forEach { inv ->
             val totals = invoiceTotalsByCurrency(inv.id, localLineItems, localDiscounts)
             val primaryCurrency = if (inv.currency.equals("USD", true)) "USD" else "IQD"
             val total = totals[primaryCurrency] ?: (inv.totalAmount.toDoubleOrNull() ?: 0.0)
