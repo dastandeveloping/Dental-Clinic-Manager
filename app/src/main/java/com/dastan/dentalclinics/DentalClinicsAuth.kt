@@ -221,54 +221,71 @@ private class EncryptedSessionStore(context: Context) {
             put("clinics", clinicsArray)
             put("expires", session.expiresAtSeconds)
         }.toString().toByteArray(StandardCharsets.UTF_8)
+        prefs.edit()
+            .putString("payload", encodeEncrypted(plain))
+            .putString("saved_${session.userId}", encodeEncrypted(plain))
+            .apply()
+    }
+
+    private fun encodeEncrypted(plain: ByteArray): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val encrypted = cipher.doFinal(plain)
-        val packed = cipher.iv + encrypted
-        prefs.edit().putString("payload", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(plain), Base64.NO_WRAP)
+    }
+
+    private fun decodeEncrypted(payload: String): SupabaseSession {
+        val packed = Base64.decode(payload, Base64.NO_WRAP)
+        require(packed.size > 12) { "Invalid saved session" }
+        val iv = packed.copyOfRange(0, 12)
+        val encrypted = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        val json = JSONObject(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
+        val clinicsArr = json.optJSONArray("clinics") ?: JSONArray()
+        val clinics = buildList {
+            for (i in 0 until clinicsArr.length()) {
+                val obj = clinicsArr.optJSONObject(i) ?: continue
+                add(
+                    AuthorizedClinic(
+                        id = obj.optString("id"),
+                        name = obj.optString("name"),
+                        role = obj.optString("role", "DENTIST"),
+                        subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING"),
+                        accessType = obj.optString("accessType", "STANDARD_TRIAL"),
+                        trialEndsAt = obj.optString("trialEndsAt").takeUnless { it.isBlank() || it == "null" },
+                        accessEndsAt = obj.optString("accessEndsAt").takeUnless { it.isBlank() || it == "null" }
+                    )
+                )
+            }
+        }
+        return SupabaseSession(
+            accessToken = json.getString("access"),
+            refreshToken = json.getString("refresh"),
+            userId = json.getString("user"),
+            email = json.optString("email"),
+            isOwner = json.optBoolean("isOwner", false),
+            activeClinicId = json.optString("activeClinicId"),
+            clinics = clinics,
+            expiresAtSeconds = json.getLong("expires")
+        )
     }
 
     fun read(): SupabaseSession? {
         val payload = prefs.getString("payload", null) ?: return null
-        return runCatching {
-            val packed = Base64.decode(payload, Base64.NO_WRAP)
-            require(packed.size > 12) { "Invalid saved session" }
-            val iv = packed.copyOfRange(0, 12)
-            val encrypted = packed.copyOfRange(12, packed.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            val json = JSONObject(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
-            val clinicsArr = json.optJSONArray("clinics") ?: JSONArray()
-            val clinics = buildList {
-                for (i in 0 until clinicsArr.length()) {
-                    val obj = clinicsArr.optJSONObject(i) ?: continue
-                    add(
-                        AuthorizedClinic(
-                            id = obj.optString("id"),
-                            name = obj.optString("name"),
-                            role = obj.optString("role", "DENTIST"),
-                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING"),
-                            accessType = obj.optString("accessType", "STANDARD_TRIAL"),
-                            trialEndsAt = obj.optString("trialEndsAt").takeUnless { it.isBlank() || it == "null" },
-                            accessEndsAt = obj.optString("accessEndsAt").takeUnless { it.isBlank() || it == "null" }
-                        )
-                    )
-                }
-            }
-            SupabaseSession(
-                accessToken = json.getString("access"),
-                refreshToken = json.getString("refresh"),
-                userId = json.getString("user"),
-                email = json.optString("email"),
-                isOwner = json.optBoolean("isOwner", false),
-                activeClinicId = json.optString("activeClinicId"),
-                clinics = clinics,
-                expiresAtSeconds = json.getLong("expires")
-            )
-        }.getOrElse {
+        return runCatching { decodeEncrypted(payload) }.getOrElse {
             clear()
             null
         }
+    }
+
+    fun savedSessions(): List<SupabaseSession> =
+        prefs.all.entries
+            .filter { it.key.startsWith("saved_") && it.value is String }
+            .mapNotNull { entry -> runCatching { decodeEncrypted(entry.value as String) }.getOrNull() }
+            .distinctBy { it.userId }
+
+    fun removeSaved(userId: String) {
+        prefs.edit().remove("saved_$userId").apply()
     }
 
     fun clear() {
@@ -562,6 +579,7 @@ internal fun ClinicApp() {
     val scope = rememberCoroutineScope()
     var appLanguage by remember { mutableStateOf(CurrentAppLanguage.load(context)) }
     var session by remember { mutableStateOf<SupabaseSession?>(null) }
+    var savedAccounts by remember { mutableStateOf<List<SupabaseSession>>(emptyList()) }
     var offlineMode by remember { mutableStateOf(false) }
     var checkingSession by remember { mutableStateOf(true) }
     var email by remember { mutableStateOf("") }
@@ -588,6 +606,7 @@ internal fun ClinicApp() {
                 SupabaseMultiRoleAuth.restoreOrRefresh(store, ClinicDeviceIdentity.id(), ClinicDeviceIdentity.label())
             }
         }
+        savedAccounts = store.savedSessions()
         restored.onSuccess { (loaded, isOffline) ->
             session = loaded
             offlineMode = isOffline
@@ -595,6 +614,7 @@ internal fun ClinicApp() {
         }.onFailure {
             store.clear()
             session = null
+            savedAccounts = store.savedSessions()
             ActiveCloudSession.current = null
             errorMessage = it.localizedMessage ?: "Your session expired. Please sign in again."
         }
@@ -657,12 +677,25 @@ internal fun ClinicApp() {
                         }
                     }
                     ClinicAppContent(
+                        onSwitchAccount = {
+                            store.clear()
+                            savedAccounts = store.savedSessions()
+                            session = null
+                            offlineMode = false
+                            ActiveCloudSession.current = null
+                            password = ""
+                            confirmPassword = ""
+                            errorMessage = null
+                            infoMessage = null
+                        },
                         onLogout = {
                             val token = activeSession.accessToken
                             scope.launch(Dispatchers.IO) {
                                 SupabaseMultiRoleAuth.signOutServerSide(token)
                             }
                             store.clear()
+                            store.removeSaved(activeSession.userId)
+                            savedAccounts = store.savedSessions()
                             session = null
                             offlineMode = false
                             ActiveCloudSession.current = null
@@ -830,6 +863,50 @@ internal fun ClinicApp() {
                                     )
                                     Spacer(Modifier.height(10.dp))
                                 }
+                                if (!registeringClinic && savedAccounts.isNotEmpty()) {
+                                    Text(L("Switch to a saved account"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                    savedAccounts.forEach { saved ->
+                                        val clinicLabel = saved.clinics.firstOrNull()?.name
+                                            ?: if (saved.isOwner) "Owner account" else "Clinic account"
+                                        OutlinedButton(
+                                            onClick = {
+                                                busy = true
+                                                errorMessage = null
+                                                scope.launch {
+                                                    val attempt = withContext(Dispatchers.IO) {
+                                                        runCatching {
+                                                            store.save(saved)
+                                                            SupabaseMultiRoleAuth.restoreOrRefresh(store, ClinicDeviceIdentity.id(), ClinicDeviceIdentity.label())
+                                                        }
+                                                    }
+                                                    attempt.onSuccess { (loaded, isOffline) ->
+                                                        if (loaded != null) {
+                                                            session = loaded
+                                                            offlineMode = isOffline
+                                                            ActiveCloudSession.current = loaded
+                                                            savedAccounts = store.savedSessions()
+                                                            password = ""
+                                                        } else {
+                                                            store.removeSaved(saved.userId)
+                                                            savedAccounts = store.savedSessions()
+                                                            errorMessage = L("This saved account needs you to sign in again.")
+                                                        }
+                                                    }.onFailure {
+                                                        store.removeSaved(saved.userId)
+                                                        savedAccounts = store.savedSessions()
+                                                        errorMessage = it.localizedMessage ?: L("Unable to switch to this account.")
+                                                    }
+                                                    busy = false
+                                                }
+                                            },
+                                            enabled = !busy,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("${clinicLabel} · ${saved.email.ifBlank { saved.userId.take(8) }}")
+                                        }
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                }
                                 OutlinedTextField(
                                     value = email,
                                     onValueChange = { email = it; errorMessage = null; infoMessage = null },
@@ -991,6 +1068,7 @@ internal fun ClinicApp() {
                                                     val verified = outcome.session
                                                     if (verified != null) {
                                                         store.save(verified)
+                                                        savedAccounts = store.savedSessions()
                                                         session = verified
                                                         offlineMode = false
                                                         ActiveCloudSession.current = verified
