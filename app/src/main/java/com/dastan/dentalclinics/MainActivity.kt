@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 internal fun ClinicAppContent(
     onLogout: () -> Unit,
+    onSwitchAccount: () -> Unit,
     vm: ClinicViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -147,9 +148,33 @@ internal fun ClinicAppContent(
     var invoicePdfStatus by remember { mutableStateOf<String?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
     var showLogoutConfirmation by remember { mutableStateOf(false) }
+    var showSwitchAccountConfirmation by remember { mutableStateOf(false) }
     val sessionVersion = ui.sessionVersion
     val showSwitchClinicDialog = ui.showSwitchClinicDialog
     val activeSession = remember(sessionVersion) { ActiveCloudSession.current }
+    var clinicMembers by remember(sessionVersion) { mutableStateOf<List<TeamMemberRecord>>(emptyList()) }
+    LaunchedEffect(sessionVersion, activeSession?.activeClinic?.id) {
+        val current = activeSession
+        val clinicId = current?.activeClinic?.id
+        if (current != null && !clinicId.isNullOrBlank()) {
+            val roster = withContext(Dispatchers.IO) {
+                runCatching { ClinicTeamApi.fetchSnapshot(current, clinicId).members }
+            }
+            roster.onSuccess { clinicMembers = it.filter { member -> member.active } }
+        } else {
+            clinicMembers = emptyList()
+        }
+    }
+    val canAssignPatients = activeSession?.isOwner == true || activeSession?.activeClinic?.role == "MANAGER"
+    val patientAssignees = buildList {
+        activeSession?.let { current ->
+            val selfName = clinicMembers.firstOrNull { it.userId == current.userId }?.fullName
+                ?.takeIf { it.isNotBlank() } ?: "Myself (${current.email})"
+            add(current.userId to selfName)
+            clinicMembers.filter { it.active && it.role.equals("DENTIST", true) && it.userId != current.userId }
+                .forEach { add(it.userId to it.fullName.ifBlank { it.email.ifBlank { "Dentist" } }) }
+        }
+    }
     val selectedPatient = ui.selectedPatient
     var importPreview by remember { mutableStateOf<List<Patient>?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
@@ -382,6 +407,7 @@ internal fun ClinicAppContent(
         when {
             screen == "clinicSetup" -> Unit
             showLogoutConfirmation -> showLogoutConfirmation = false
+            showSwitchAccountConfirmation -> showSwitchAccountConfirmation = false
             showExitDialog -> showExitDialog = false
             showSwitchClinicDialog -> vm.setShowSwitchClinicDialog(false)
             showPatientDialog -> showPatientDialog = false
@@ -469,6 +495,13 @@ internal fun ClinicAppContent(
                                         )
                                     }
                                 }
+                            }
+                            IconButton(onClick = { showSwitchAccountConfirmation = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SwapHoriz,
+                                    contentDescription = L("Switch account"),
+                                    tint = Color.White
+                                )
                             }
                             IconButton(onClick = { showLogoutConfirmation = true }) {
                                 Icon(
@@ -830,6 +863,23 @@ internal fun ClinicAppContent(
         )
     }
 
+    if (showSwitchAccountConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showSwitchAccountConfirmation = false },
+            title = { Text(L("Switch account")) },
+            text = { Text(L("Choose another saved account or sign in with different credentials. Your current account will remain saved on this device and will not be signed out on other devices.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSwitchAccountConfirmation = false
+                    onSwitchAccount()
+                }) { Text(L("Continue")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSwitchAccountConfirmation = false }) { Text(L("Cancel")) }
+            }
+        )
+    }
+
     if (showSwitchClinicDialog && activeSession != null) {
         ClinicSwitcherDialog(
             clinics = activeSession.clinics,
@@ -844,7 +894,14 @@ internal fun ClinicAppContent(
     }
 
     if (showPatientDialog) {
-        PatientDialog(strings, patients, onDismiss = { showPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes ->
+        PatientDialog(
+            s = strings,
+            existingPatients = patients,
+            assignees = patientAssignees,
+            showAssignment = canAssignPatients,
+            defaultAssignedDentistId = activeSession?.userId.orEmpty(),
+            onDismiss = { showPatientDialog = false }
+        ) { firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes, assignedDentistId ->
             scope.launch {
                 try {
                     val patientName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }
@@ -861,7 +918,8 @@ internal fun ClinicAppContent(
                             phone2 = phone2.trim(),
                             specialty = specialty,
                             medicalHistory = history.trim(),
-                            notes = notes.trim()
+                            notes = notes.trim(),
+                            assignedDentistId = assignedDentistId.ifBlank { activeSession?.userId.orEmpty() }
                         )
                     )
                     vm.markLocalDataChanged()
@@ -877,7 +935,12 @@ internal fun ClinicAppContent(
 
     if (showEditPatientDialog) {
         selectedPatient?.let { patient ->
-            EditPatientDialog(patient = patient, onDismiss = { showEditPatientDialog = false }) { firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes ->
+            EditPatientDialog(
+                patient = patient,
+                assignees = patientAssignees,
+                showAssignment = canAssignPatients,
+                onDismiss = { showEditPatientDialog = false }
+            ) { firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes, assignedDentistId ->
                 scope.launch {
                     try {
                         val updatedName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }
@@ -891,7 +954,8 @@ internal fun ClinicAppContent(
                             preferredLanguage = preferredLanguage,
                             specialty = specialty,
                             medicalHistory = history.trim(),
-                            notes = notes.trim()
+                            notes = notes.trim(),
+                            assignedDentistId = assignedDentistId
                         )
                         dao.updatePatient(updatedPatient)
                         dao.updatePatientNameReferences(patient.code, patient.name, updatedName)
@@ -3019,8 +3083,10 @@ private fun PreferredLanguageSelector(value: String, onValueChange: (String) -> 
 @Composable
 private fun EditPatientDialog(
     patient: Patient,
+    assignees: List<Pair<String, String>>,
+    showAssignment: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, String, String, String) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, String, String, String, String) -> Unit
 ) {
     val parts = remember(patient.id) { patient.name.trim().split(Regex("\\s+")) }
     var first by remember { mutableStateOf(parts.firstOrNull().orEmpty()) }
@@ -3037,6 +3103,8 @@ private fun EditPatientDialog(
     var customInput by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(patient.medicalHistory) }
     var notes by remember { mutableStateOf(patient.notes) }
+    var assignedDentistId by remember(patient.id) { mutableStateOf(patient.assignedDentistId) }
+    var assignmentExpanded by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("${L("Edit")} · ${patient.code}") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -3048,6 +3116,21 @@ private fun EditPatientDialog(
                 DatePickerField(label = L("Date of birth"), value = dob, onValueChange = { dob = it })
                 GenderSelector(value = gender, onValueChange = { gender = it })
                 PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })
+                if (showAssignment && assignees.isNotEmpty()) {
+                    Box(Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { assignmentExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${L("Assigned dentist")}: ${assignees.firstOrNull { it.first == assignedDentistId }?.second ?: L("Unassigned")}")
+                        }
+                        DropdownMenu(expanded = assignmentExpanded, onDismissRequest = { assignmentExpanded = false }) {
+                            assignees.forEach { (id, name) ->
+                                DropdownMenuItem(text = { Text(name) }, onClick = {
+                                    assignedDentistId = id
+                                    assignmentExpanded = false
+                                })
+                            }
+                        }
+                    }
+                }
                 Text(L("Treatment categories"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 categories.forEach { category -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = category in selected, onCheckedChange = { checked -> selected = if (checked) selected + category else selected - category })
@@ -3063,7 +3146,7 @@ private fun EditPatientDialog(
                 Text("Patient code remains unchanged: ${patient.code}", color = MaterialTheme.colorScheme.secondary)
             }
         },
-        confirmButton = { TextButton(enabled = first.isNotBlank() && last.isNotBlank() && gender.isNotBlank() && preferredLanguage.isNotBlank() && (selected.isNotEmpty() || custom.isNotEmpty()), onClick = { onSave(first, middle, last, phone, phone2, dob, gender, preferredLanguage, (selected + custom).joinToString(", "), history, notes) }) { Text(L("Save changes")) } },
+        confirmButton = { TextButton(enabled = first.isNotBlank() && last.isNotBlank() && gender.isNotBlank() && preferredLanguage.isNotBlank() && (selected.isNotEmpty() || custom.isNotEmpty()), onClick = { onSave(first, middle, last, phone, phone2, dob, gender, preferredLanguage, (selected + custom).joinToString(", "), history, notes, assignedDentistId) }) { Text(L("Save changes")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancel")) } })
 }
 
@@ -3072,8 +3155,11 @@ private fun EditPatientDialog(
 private fun PatientDialog(
     s: (String) -> String,
     existingPatients: List<Patient>,
+    assignees: List<Pair<String, String>>,
+    showAssignment: Boolean,
+    defaultAssignedDentistId: String,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, String, String, String) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, String, String, String, String) -> Unit
 ) {
     var firstName by remember { mutableStateOf("") }
     var middleName by remember { mutableStateOf("") }
@@ -3091,6 +3177,8 @@ private fun PatientDialog(
     var history by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var duplicateWarning by remember { mutableStateOf(false) }
+    var assignedDentistId by remember { mutableStateOf(defaultAssignedDentistId) }
+    var assignmentExpanded by remember { mutableStateOf(false) }
     val fullName = listOf(firstName, middleName, lastName).joinToString(" ") { it.trim() }.trim()
     val duplicateMatches = existingPatients.filter { old ->
         val sameName = old.name.equals(fullName, ignoreCase = true)
@@ -3114,6 +3202,22 @@ private fun PatientDialog(
                 DatePickerField(label = L("Date of birth"), value = dob, onValueChange = { dob = it })
                 GenderSelector(value = gender, onValueChange = { gender = it })
                 PreferredLanguageSelector(value = preferredLanguage, onValueChange = { preferredLanguage = it })
+                if (showAssignment && assignees.isNotEmpty()) {
+                    Text(L("Assigned dentist"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Box(Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { assignmentExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(assignees.firstOrNull { it.first == assignedDentistId }?.second ?: L("Select dentist"))
+                        }
+                        DropdownMenu(expanded = assignmentExpanded, onDismissRequest = { assignmentExpanded = false }) {
+                            assignees.forEach { (id, name) ->
+                                DropdownMenuItem(text = { Text(name) }, onClick = {
+                                    assignedDentistId = id
+                                    assignmentExpanded = false
+                                })
+                            }
+                        }
+                    }
+                }
                 Field(L("Or enter birthday (YYYY-MM-DD)"), dob) { dob = it }
                 Text(L("Age will be calculated automatically"), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
                 Text(L("Treatment categories (select all that apply)"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
@@ -3145,7 +3249,7 @@ private fun PatientDialog(
         confirmButton = {
             TextButton(enabled = firstName.isNotBlank() && middleName.isNotBlank() && lastName.isNotBlank() && gender.isNotBlank() && preferredLanguage.isNotBlank() && (selectedCategories.isNotEmpty() || customCategories.isNotEmpty()), onClick = {
                 if (duplicateMatches.isNotEmpty() && !duplicateWarning) duplicateWarning = true
-                else onSave(firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes)
+                else onSave(firstName, middleName, lastName, phone, phone2, dob, gender, preferredLanguage, specialty, history, notes, assignedDentistId)
             }) { Text(if (duplicateWarning) L("Continue registration") else s("save")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(s("cancel")) } }
