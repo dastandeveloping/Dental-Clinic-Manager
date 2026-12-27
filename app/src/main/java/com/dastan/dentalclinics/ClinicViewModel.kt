@@ -66,6 +66,8 @@ internal class ClinicViewModel(application: Application) : AndroidViewModel(appl
 
     init {
         CurrentAppLanguage.current = initialLanguage
+        // The first screen after login must reconcile the active clinic with the cloud.
+        syncManager.refreshClinicContext(ActiveCloudSession.current?.activeClinic?.id)
     }
 
     fun navigate(screen: String) {
