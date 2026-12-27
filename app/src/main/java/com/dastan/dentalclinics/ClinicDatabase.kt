@@ -30,6 +30,7 @@ data class Patient(
     val specialty: String = "General",
     val medicalHistory: String = "",
     val notes: String = "",
+    @ColumnInfo(defaultValue = "''") val assignedDentistId: String = "",
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
     @ColumnInfo(defaultValue = "0") val lastModified: Long = System.currentTimeMillis()
 )
@@ -380,7 +381,7 @@ interface ClinicDao {
 
 @Database(
     entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -683,6 +684,12 @@ abstract class ClinicDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE patients ADD COLUMN assignedDentistId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
@@ -691,7 +698,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinics.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).addCallback(object : RoomDatabase.Callback() {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         installPatientActivityTriggers(db)
