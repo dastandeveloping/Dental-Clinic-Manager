@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal sealed class SyncStatus {
@@ -204,6 +205,14 @@ internal class ClinicSyncManager(
                 triggerSyncNow(isAutoRetry = true)
             } else if (result.isSuccess && pendingFor(clinicId) > 0 && checkOnline()) {
                 triggerSyncNow(isAutoRetry = true)
+            } else if (result.isFailure && checkOnline()) {
+                // Retry transient server failures without requiring a network transition or user action.
+                scope.launch {
+                    delay(AUTO_RETRY_INTERVAL_MS)
+                    if (ActiveCloudSession.current?.activeClinic?.id == clinicId && checkOnline()) {
+                        triggerSyncNow(isAutoRetry = true)
+                    }
+                }
             }
         }
     }
