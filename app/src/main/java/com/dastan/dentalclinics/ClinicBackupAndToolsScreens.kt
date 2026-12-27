@@ -648,7 +648,7 @@ internal fun ClinicSettingsScreen(
 }
 
 @Composable
-private fun SubScreenHeader(
+internal fun SubScreenHeader(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
