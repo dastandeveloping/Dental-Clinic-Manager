@@ -31,3 +31,12 @@ Placeholders are declared in `.env.example` and injected into `BuildConfig` via 
 - Google Drive backup uses the Android Storage Access Framework picker. The selected Google account is independent from the DentalClinics email/phone sign-in account.
 
 Deploy the authenticated Edge Functions add-clinic-dentist, complete-clinic-registration, end-device-session, check-device-binding, owner-manage-device-transfers, invite-clinic-member, and create-invitation-link to the same Supabase project with JWT verification enabled. Keep accept-invitation public with its own single-use token validation. Never place the Supabase service-role key in the Android app or repository.
+
+
+## Multi-device account access
+
+- A Dentist or Manager account is not locked to one phone, tablet, or installation. The same account may sign in on multiple devices at the same time with its existing email/phone and password.
+- All devices use the same Supabase clinic account and active clinic memberships. Online changes synchronize through the same cloud patient, appointment, and invoice records. Existing clinic membership and row-level security checks remain required on every device.
+- Signing out revokes only the current device's authentication session. It does not invalidate sessions on the user's other devices.
+- Google Drive backup remains separate from the DentalClinics sign-in. On each device, select the same Google account in the Android file/Drive picker to access the same Drive backup location. The Supabase cloud sync is the shared live data source; Drive remains the backup/restore destination.
+- Device identifiers are diagnostic only. Platform Owner approval is not required when a Dentist changes phones, reinstalls the app, or signs in on another device.

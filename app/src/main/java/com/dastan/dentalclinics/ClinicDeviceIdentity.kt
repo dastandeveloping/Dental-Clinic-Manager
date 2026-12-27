@@ -9,10 +9,9 @@ import java.security.MessageDigest
 import java.security.spec.ECGenParameterSpec
 
 /**
- * Stable per-install identity backed by an Android Keystore key pair.
- * The private key never leaves Android Keystore; the server stores only its
- * public-key fingerprint. Clearing app data or reinstalling creates a new identity
- * and therefore requires owner approval before the account can move to that install.
+ * Stable per-install diagnostic identity backed by Android Keystore.
+ * This identifier is not an account lock or authorization boundary: one Dentist
+ * account may sign in on multiple phones and tablets at the same time.
  */
 internal object ClinicDeviceIdentity {
     private const val KEY_ALIAS = "dentalclinics_device_identity_v1"
