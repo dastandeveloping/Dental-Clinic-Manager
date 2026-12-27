@@ -10,6 +10,37 @@ const reply = (status: number, payload: Record<string, unknown>) =>
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+
+function sessionIdFromJwt(token: string): string {
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("Invalid access token");
+  const encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+  const padded = encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "=");
+  const bytes = Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+  const claims = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+  const id = typeof claims.session_id === "string" ? claims.session_id : "";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Cannot verify this sign-in session");
+  return id;
+}
+
+async function requireActiveDeviceSession(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  token: string
+): Promise<string | null> {
+  let sessionId = "";
+  try { sessionId = sessionIdFromJwt(token); } catch {
+    return "This sign-in session cannot be verified. Sign in again.";
+  }
+  const { data: binding, error } = await admin.from("clinic_device_bindings")
+    .select("active_session_id").eq("user_id", userId).maybeSingle();
+  if (error) return "Could not verify the active device session";
+  if (!binding || binding.active_session_id !== sessionId) {
+    return "This is not the currently approved active device session. Sign in again on your approved phone.";
+  }
+  return null;
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (request.method !== "POST") return reply(405, { error: "Method not allowed" });
@@ -63,6 +94,10 @@ Deno.serve(async (request: Request) => {
     return reply(500, { error: "Could not verify application-owner access" });
   }
   const isOwner = !!owner;
+  if (!isOwner) {
+    const sessionProblem = await requireActiveDeviceSession(admin, callerId, callerToken);
+    if (sessionProblem) return reply(403, { error: sessionProblem });
+  }
 
   const { data: manager, error: managerError } = await admin.from("clinic_memberships")
     .select("id").eq("clinic_id", clinicId).eq("user_id", callerId).eq("role", "MANAGER").eq("active", true).maybeSingle();

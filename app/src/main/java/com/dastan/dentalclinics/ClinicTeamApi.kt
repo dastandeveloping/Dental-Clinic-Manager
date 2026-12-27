@@ -64,6 +64,29 @@ internal data class InviteLinkResult(
     val webLink: String
 )
 
+internal data class DirectDentistCredentials(
+    val fullName: String,
+    val phone: String,
+    val loginIdentifier: String,
+    val temporaryPassword: String
+)
+
+internal fun normalizePhoneForAuth(raw: String): String {
+    val cleaned = raw.trim().replace(Regex("[\\s().-]"), "")
+    val digits = cleaned.filter { it.isDigit() }
+    val e164 = when {
+        cleaned.startsWith("+") -> "+$digits"
+        digits.startsWith("00964") -> "+${digits.drop(2)}"
+        digits.startsWith("964") -> "+$digits"
+        digits.startsWith("0") -> "+964${digits.drop(1)}"
+        else -> throw IllegalArgumentException("Enter an Iraqi phone number beginning with 07 or an international number beginning with +.")
+    }
+    require(Regex("^\\+[1-9][0-9]{7,14}$").matches(e164)) {
+        "Enter a valid phone number including its country code."
+    }
+    return e164
+}
+
 internal object ClinicTeamApi {
     const val WEB_PORTAL_BASE = "https://dastandeveloping.github.io/Dental-Clinic-Manager/"
     const val APP_INVITE_SCHEME = "dentalclinics://invite"
@@ -201,6 +224,36 @@ internal object ClinicTeamApi {
         }
 
         return TeamSnapshot(members = members, invitations = invitations, joinRequests = requests)
+    }
+
+    fun addDentistDirect(
+        session: SupabaseSession,
+        clinicId: String,
+        fullName: String,
+        phone: String,
+        email: String,
+        specialty: String
+    ): DirectDentistCredentials {
+        val normalizedPhone = normalizePhoneForAuth(phone)
+        val payload = JSONObject()
+            .put("clinic_id", clinicId)
+            .put("full_name", fullName.trim())
+            .put("phone", normalizedPhone)
+            .put("email", email.trim().lowercase())
+            .put("specialty", specialty.trim())
+        val response = JSONObject(
+            execute("/functions/v1/add-clinic-dentist", "POST", session.accessToken, payload)
+        )
+        val error = response.optString("error")
+        if (error.isNotBlank()) throw IllegalStateException(error)
+        val password = response.optString("temporary_password")
+        if (password.isBlank()) throw IllegalStateException("The account was created without returning its one-time password. Contact the application owner.")
+        return DirectDentistCredentials(
+            fullName = fullName.trim(),
+            phone = response.optString("phone", normalizedPhone),
+            loginIdentifier = response.optString("login_identifier", normalizedPhone),
+            temporaryPassword = password
+        )
     }
 
     fun sendDirectInvite(

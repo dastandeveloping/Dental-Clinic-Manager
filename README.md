@@ -19,3 +19,15 @@ Placeholders are declared in `.env.example` and injected into `BuildConfig` via 
 ## Build Setup
 - AGP `9.1.1`, Gradle `9.3.1`, Kotlin `2.2.21`, Java `21`, Android SDK `36` (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`).
 - `versionCode = 1064`, `versionName = "1.0.64"`.
+
+
+## Secure cloud onboarding (development branch dentalclinics-invitations-development)
+
+- Customer clinic self-registration is available from the sign-in screen. The first account becomes the clinic Manager. If email confirmation is enabled, registration is finalized at the first verified sign-in. The existing database entitlement trigger supplies the standard 14-day customer trial.
+- An active clinic Manager can create a Dentist account directly without an invitation. Full name and phone are required; email and specialty are optional. The app displays a generated temporary password once. The Manager must verify the phone number with the Dentist and share the password privately.
+- Dentists sign in using the phone number and temporary password. Enable Phone authentication in Supabase Auth providers to support phone/password login. Iraqi numbers are normalized to E.164 (07… becomes +9647…). Require password change after first login.
+- Invitation links remain a separate path: a Dentist self-registers through a single-use link and waits for Manager approval. Direct email invitations remain available for email-based team access.
+- Device-bound logout clears the active session_id from clinic_device_bindings before local session data is cleared. The same approved phone can sign in again; a different phone still requires Platform Owner approval.
+- Google Drive backup uses the Android Storage Access Framework picker. The selected Google account is independent from the DentalClinics email/phone sign-in account.
+
+Deploy the authenticated Edge Functions add-clinic-dentist, complete-clinic-registration, end-device-session, check-device-binding, owner-manage-device-transfers, invite-clinic-member, and create-invitation-link to the same Supabase project with JWT verification enabled. Keep accept-invitation public with its own single-use token validation. Never place the Supabase service-role key in the Android app or repository.
