@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -34,12 +35,14 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -296,6 +299,49 @@ internal fun ClinicTeamScreen(
             }
         }
 
+        // Dentist seats quota & additional fee notice
+        val activeSeatCount = snapshot?.members?.count { it.active } ?: 0
+        val seatLimitReached = !canAddDentistSeat(activeSeatCount, activeClinic.maxDentistSeats, session.isOwner)
+        val extraFeeLabel = formatExtraSeatFee(activeClinic.extraSeatFeeAmount, activeClinic.extraSeatFeeCurrency)
+        Surface(
+            color = if (seatLimitReached) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = if (seatLimitReached) Icons.Outlined.WarningAmber else Icons.Outlined.Groups,
+                    contentDescription = null,
+                    tint = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 2.dp).size(18.dp)
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${L("Dentist seats")}: $activeSeatCount / ${activeClinic.maxDentistSeats}" +
+                            if (extraFeeLabel.isNotBlank()) " · ${L("Extra dentist fee")}: $extraFeeLabel" else "",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        if (seatLimitReached) {
+                            L("Dentist seat limit reached for this clinic. Contact the Platform Owner to add extra dentist seats (additional fee applies).")
+                        } else if (!session.isOwner) {
+                            L("Each customer account includes 1 clinic. Extra dentists can be added per clinic for an additional fee.")
+                        } else {
+                            L("Platform Owner can increase dentist seats and set an extra fee in Clinic Accounts.")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         // Invite card (Managers & Owners only)
         if (canManage) {
             Card(
@@ -383,7 +429,7 @@ internal fun ClinicTeamScreen(
                         )
                     }
 
-                    val canSubmit = !inviteBusy && (
+                    val canSubmit = !inviteBusy && !seatLimitReached && (
                         if (inviteTab == 0) true else inviteName.isNotBlank() && inviteEmail.contains("@")
                         )
 
@@ -810,13 +856,17 @@ internal fun ClinicSwitcherDialog(
     clinics: List<AuthorizedClinic>,
     activeClinicId: String,
     onDismiss: () -> Unit,
+    onAddClinic: (() -> Unit)? = null,
     onSelect: (AuthorizedClinic) -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(L("Switch clinic"), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 clinics.forEachIndexed { index, clinic ->
                     Row(
                         modifier = Modifier
@@ -830,17 +880,33 @@ internal fun ClinicSwitcherDialog(
                             selected = clinic.id == activeClinicId,
                             onClick = { onSelect(clinic) }
                         )
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(clinic.name, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${clinic.role} · ${clinic.subscriptionStatus}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ClinicAccessBadge(clinic)
+                                DentistSeatBadge(clinic)
+                            }
                         }
                     }
                     if (index < clinics.lastIndex) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+                if (onAddClinic != null) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onAddClinic,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(L("Add New Clinic"), fontWeight = FontWeight.Bold)
                     }
                 }
             }

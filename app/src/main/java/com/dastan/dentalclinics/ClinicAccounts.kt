@@ -19,12 +19,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddBusiness
+import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -143,6 +149,7 @@ internal fun ClinicSetupPage(
 internal fun ClinicAccountsPage(
     prefs: SharedPreferences,
     sessionVersion: Int = 0,
+    onSessionChanged: () -> Unit = {},
     onOpenTeam: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -154,7 +161,10 @@ internal fun ClinicAccountsPage(
     var members by remember { mutableStateOf<List<TeamMemberRecord>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var ownerStatusMessage by remember { mutableStateOf<String?>(null) }
     var editingMember by remember { mutableStateOf<TeamMemberRecord?>(null) }
+    var showCreateClinicDialog by remember { mutableStateOf(false) }
+    var editingClinicAccess by remember { mutableStateOf<AuthorizedClinic?>(null) }
     var avatarRefresh by remember { mutableIntStateOf(0) }
 
     fun loadMembers() {
@@ -246,7 +256,207 @@ internal fun ClinicAccountsPage(
             }
         }
 
+        if (session?.isOwner == true) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                L("Platform Owner"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                L("Customer Clinics"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Button(
+                            onClick = { showCreateClinicDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("accounts_add_clinic_button")
+                        ) {
+                            Icon(Icons.Outlined.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L("Add New Clinic"), fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+
+                    Text(
+                        L("14-day trial by default. Choose Custom days or Unlimited for special clinics. Expired clinics retain their data."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    ownerStatusMessage?.let { msg ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                msg,
+                                modifier = Modifier.padding(10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+
+                    session.clinics.forEach { clinic ->
+                        val isCurrent = clinic.id == activeClinic?.id
+                        val feeLabel = formatExtraSeatFee(clinic.extraSeatFeeAmount, clinic.extraSeatFeeCurrency)
+                        Surface(
+                            color = if (isCurrent) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            },
+                            border = if (isCurrent) {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            } else {
+                                null
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Business,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            clinic.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            ClinicAccessBadge(clinic)
+                                            DentistSeatBadge(clinic)
+                                        }
+                                        val exp = formatExpiryDate(clinic.expiresAtMillis)
+                                        if ((!clinic.isUnlimited && exp.isNotBlank()) || feeLabel.isNotBlank()) {
+                                            Text(
+                                                buildString {
+                                                    if (!clinic.isUnlimited && exp.isNotBlank()) append(exp)
+                                                    if (feeLabel.isNotBlank()) {
+                                                        if (isNotEmpty()) append(" · ")
+                                                        append("${L("Extra dentist fee")}: $feeLabel")
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { editingClinicAccess = clinic },
+                                        modifier = Modifier.testTag("edit_clinic_access_${clinic.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Settings,
+                                            contentDescription = L("Manage clinic access"),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    if (isCurrent) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = ClinicTeal.copy(alpha = 0.14f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = ClinicTeal,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    L("Current clinic"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = ClinicTeal
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                persistActiveClinicSelection(context, clinic.id)
+                                                ownerStatusMessage = "${lStr("Switched to")} ${clinic.name}"
+                                                onSessionChanged()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("switch_to_clinic_${clinic.id}")
+                                        ) {
+                                            Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(L("Switch to this clinic"), fontWeight = FontWeight.Bold, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (activeClinic != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ClinicAccessBadge(activeClinic)
+                DentistSeatBadge(activeClinic)
+            }
             FilledTonalButton(
                 onClick = onOpenTeam,
                 shape = RoundedCornerShape(14.dp),
@@ -391,5 +601,43 @@ internal fun ClinicAccountsPage(
                 loadMembers()
             }
         )
+    }
+
+    if (showCreateClinicDialog && session != null) {
+        OwnerCreateClinicDialog(
+            session = session,
+            onDismiss = { showCreateClinicDialog = false },
+            onCreated = { created ->
+                showCreateClinicDialog = false
+                ownerStatusMessage = buildString {
+                    append("${created.clinic.name} — ${lStr("Clinic created.")}")
+                    if (created.inviteSent) {
+                        append(" ${lStr("Manager invitation sent.")}")
+                    } else if (created.note.isNotBlank()) {
+                        append(" ${created.note}")
+                    }
+                }
+                onSessionChanged()
+            }
+        )
+    }
+
+    editingClinicAccess?.let { target ->
+        if (session != null) {
+            OwnerEditClinicAccessDialog(
+                clinic = target,
+                session = session,
+                onDismiss = { editingClinicAccess = null },
+                onUpdated = { updated ->
+                    editingClinicAccess = null
+                    ownerStatusMessage = if (isAccessReadOnly(updated.effectiveAccess())) {
+                        "${updated.name}: ${lStr("Marked expired. All clinic data is retained.")}"
+                    } else {
+                        "${updated.name}: ${lStr("Clinic access updated.")}"
+                    }
+                    onSessionChanged()
+                }
+            )
+        }
     }
 }

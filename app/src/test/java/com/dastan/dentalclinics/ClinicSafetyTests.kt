@@ -196,4 +196,93 @@ class ClinicSafetyTests {
         assertEquals("K", formatToothNumber("75", ToothNumberingSystem.UNIVERSAL))
         assertEquals("T", formatToothNumber("85", ToothNumberingSystem.UNIVERSAL))
     }
+
+    @Test
+    fun clinicProvisioning_supportsDefaultTrialCustomDurationUnlimitedAndRetainsExpiredData() {
+        val now = 1_700_000_000_000L
+
+        // Owner-created default 14-day trial
+        val ownerTrial = buildClinicAccessMetadata("c1", ClinicPlanMode.TRIAL_14_DAYS, nowMillis = now)
+        assertEquals("TRIALING", ownerTrial.serverStatus)
+        assertEquals("OWNER", ownerTrial.createdBy)
+        assertEquals(now + 14L * DAY_IN_MILLIS, ownerTrial.expiresAtMillis)
+        assertEquals(EffectiveClinicAccess.TRIALING, computeEffectiveAccess(ownerTrial, now))
+        assertEquals(14, computeRemainingDays(ownerTrial, now))
+        assertEquals(false, isAccessReadOnly(computeEffectiveAccess(ownerTrial, now)))
+
+        // Customer-created 14-day trial
+        val customerTrial = buildCustomerTrialMetadata("c2", nowMillis = now)
+        assertEquals("CUSTOMER", customerTrial.createdBy)
+        assertEquals(ClinicPlanMode.TRIAL_14_DAYS, customerTrial.planMode)
+        assertEquals(now + 14L * DAY_IN_MILLIS, customerTrial.expiresAtMillis)
+
+        // Special clinic: custom duration (clamped 1..3650)
+        val custom90 = buildClinicAccessMetadata("c3", ClinicPlanMode.CUSTOM_DAYS, customDays = 90, nowMillis = now)
+        assertEquals("ACTIVE", custom90.serverStatus)
+        assertEquals(now + 90L * DAY_IN_MILLIS, custom90.expiresAtMillis)
+        assertEquals(EffectiveClinicAccess.ACTIVE, computeEffectiveAccess(custom90, now + 10L * DAY_IN_MILLIS))
+        assertEquals(80, computeRemainingDays(custom90, now + 10L * DAY_IN_MILLIS))
+
+        val clamped = buildClinicAccessMetadata("c4", ClinicPlanMode.CUSTOM_DAYS, customDays = 0, nowMillis = now)
+        assertEquals(now + 1L * DAY_IN_MILLIS, clamped.expiresAtMillis)
+
+        // Special clinic: unlimited access
+        val unlimited = buildClinicAccessMetadata("c5", ClinicPlanMode.UNLIMITED, nowMillis = now)
+        assertEquals(true, unlimited.isUnlimited)
+        assertNull(unlimited.expiresAtMillis)
+        assertNull(computeRemainingDays(unlimited, now))
+        assertEquals(EffectiveClinicAccess.UNLIMITED, computeEffectiveAccess(unlimited, now + 5000L * DAY_IN_MILLIS))
+        assertEquals(false, isAccessReadOnly(computeEffectiveAccess(unlimited, now)))
+
+        // Expired clinics enter read-only mode AND ALWAYS retain their data
+        val expiredAccess = computeEffectiveAccess(ownerTrial, now + 15L * DAY_IN_MILLIS)
+        assertEquals(EffectiveClinicAccess.EXPIRED_READ_ONLY, expiredAccess)
+        assertEquals(true, isAccessReadOnly(expiredAccess))
+        assertEquals(true, shouldRetainClinicData(expiredAccess))
+        assertEquals(0, computeRemainingDays(ownerTrial, now + 15L * DAY_IN_MILLIS))
+
+        val suspendedAccess = computeEffectiveAccess(ownerTrial.copy(serverStatus = "SUSPENDED"), now)
+        assertEquals(EffectiveClinicAccess.SUSPENDED_READ_ONLY, suspendedAccess)
+        assertEquals(true, shouldRetainClinicData(suspendedAccess))
+
+        // ISO timestamp parsing round-trip
+        val iso = millisToIsoUtc(now)
+        assertEquals(now, parseIsoToMillis(iso))
+        assertNull(parseIsoToMillis("null"))
+        assertNull(parseIsoToMillis(""))
+    }
+
+    @Test
+    fun dentistSeats_andExtraFeeRules_enforceLimitsAndSingleClinicForCustomers() {
+        assertEquals(true, canCreateMultipleClinics(isOwner = true))
+        assertEquals(false, canCreateMultipleClinics(isOwner = false))
+
+        assertEquals(1, totalDentistSeats(includedSeats = 1, extraSeats = 0))
+        assertEquals(4, totalDentistSeats(includedSeats = 1, extraSeats = 3))
+        assertEquals(1, totalDentistSeats(includedSeats = 0, extraSeats = -5))
+
+        assertEquals(true, canAddDentistSeat(activeMemberCount = 0, maxDentistSeats = 1, isOwner = false))
+        assertEquals(false, canAddDentistSeat(activeMemberCount = 1, maxDentistSeats = 1, isOwner = false))
+        assertEquals(true, canAddDentistSeat(activeMemberCount = 2, maxDentistSeats = 4, isOwner = false))
+        assertEquals(false, canAddDentistSeat(activeMemberCount = 4, maxDentistSeats = 4, isOwner = false))
+        // Platform Owner can always manage/add seats
+        assertEquals(true, canAddDentistSeat(activeMemberCount = 10, maxDentistSeats = 1, isOwner = true))
+
+        assertEquals("25 USD", formatExtraSeatFee("25", "usd"))
+        assertEquals("35000 IQD", formatExtraSeatFee(" 35000 ", "IQD"))
+        assertEquals("", formatExtraSeatFee("", "USD"))
+
+        val meta = buildClinicAccessMetadata(
+            clinicId = "c_seats",
+            planMode = ClinicPlanMode.CUSTOM_DAYS,
+            customDays = 30,
+            includedDentistSeats = 1,
+            extraDentistSeats = 2,
+            extraSeatFeeAmount = "25",
+            extraSeatFeeCurrency = "USD"
+        )
+        assertEquals(3, meta.maxDentistSeats)
+        assertEquals("25", meta.extraSeatFeeAmount)
+        assertEquals("USD", meta.extraSeatFeeCurrency)
+    }
 }

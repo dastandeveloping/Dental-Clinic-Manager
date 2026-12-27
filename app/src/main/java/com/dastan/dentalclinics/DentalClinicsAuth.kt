@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -43,6 +44,8 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,8 +95,46 @@ internal data class AuthorizedClinic(
     val id: String,
     val name: String,
     val role: String,
-    val subscriptionStatus: String = "TRIALING"
-)
+    val subscriptionStatus: String = "TRIALING",
+    val expiresAtMillis: Long? = null,
+    val isUnlimited: Boolean = false,
+    val includedDentistSeats: Int = DEFAULT_INCLUDED_DENTIST_SEATS,
+    val extraDentistSeats: Int = 0,
+    val extraSeatFeeAmount: String = "",
+    val extraSeatFeeCurrency: String = "USD"
+) {
+    val maxDentistSeats: Int
+        get() = totalDentistSeats(includedDentistSeats, extraDentistSeats)
+
+    fun effectiveAccess(nowMillis: Long = System.currentTimeMillis()): EffectiveClinicAccess {
+        val mode = when {
+            isUnlimited -> ClinicPlanMode.UNLIMITED
+            subscriptionStatus.equals("ACTIVE", true) -> ClinicPlanMode.CUSTOM_DAYS
+            else -> ClinicPlanMode.TRIAL_14_DAYS
+        }
+        return computeEffectiveAccess(
+            ClinicAccessMetadata(
+                clinicId = id,
+                planMode = mode,
+                expiresAtMillis = expiresAtMillis,
+                serverStatus = subscriptionStatus,
+                includedDentistSeats = includedDentistSeats,
+                extraDentistSeats = extraDentistSeats,
+                extraSeatFeeAmount = extraSeatFeeAmount,
+                extraSeatFeeCurrency = extraSeatFeeCurrency
+            ),
+            nowMillis = nowMillis
+        )
+    }
+
+    fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Int? {
+        if (isUnlimited) return null
+        val exp = expiresAtMillis ?: return null
+        val diff = exp - nowMillis
+        if (diff <= 0L) return 0
+        return ((diff + DAY_IN_MILLIS - 1L) / DAY_IN_MILLIS).toInt()
+    }
+}
 
 internal data class SupabaseSession(
     val accessToken: String,
@@ -109,7 +150,7 @@ internal data class SupabaseSession(
         get() = clinics.firstOrNull { it.id == activeClinicId } ?: clinics.firstOrNull()
 
     val isReadOnly: Boolean
-        get() = !isOwner && activeClinic?.subscriptionStatus in setOf("READ_ONLY", "SUSPENDED")
+        get() = !isOwner && activeClinic?.let { isAccessReadOnly(it.effectiveAccess()) } == true
 }
 
 internal class AuthDeniedException(message: String) : IllegalStateException(message)
@@ -123,6 +164,19 @@ internal fun persistActiveClinicSelection(context: Context, clinicId: String) {
     val current = ActiveCloudSession.current ?: return
     if (current.clinics.none { it.id == clinicId }) return
     val updated = current.copy(activeClinicId = clinicId)
+    ActiveCloudSession.current = updated
+    EncryptedSessionStore(context).save(updated)
+}
+
+internal fun upsertClinicInActiveSession(context: Context, clinic: AuthorizedClinic, selectIt: Boolean = false) {
+    val current = ActiveCloudSession.current ?: return
+    val updatedList = current.clinics.toMutableList()
+    val idx = updatedList.indexOfFirst { it.id == clinic.id }
+    if (idx >= 0) updatedList[idx] = clinic else updatedList.add(clinic)
+    val updated = current.copy(
+        clinics = updatedList,
+        activeClinicId = if (selectIt) clinic.id else current.activeClinicId.ifBlank { clinic.id }
+    )
     ActiveCloudSession.current = updated
     EncryptedSessionStore(context).save(updated)
 }
@@ -158,6 +212,12 @@ private class EncryptedSessionStore(context: Context) {
                     .put("name", c.name)
                     .put("role", c.role)
                     .put("subscriptionStatus", c.subscriptionStatus)
+                    .put("isUnlimited", c.isUnlimited)
+                    .put("includedDentistSeats", c.includedDentistSeats)
+                    .put("extraDentistSeats", c.extraDentistSeats)
+                    .put("extraSeatFeeAmount", c.extraSeatFeeAmount)
+                    .put("extraSeatFeeCurrency", c.extraSeatFeeCurrency)
+                    .apply { if (c.expiresAtMillis != null) put("expiresAtMillis", c.expiresAtMillis) }
             )
         }
         val plain = JSONObject().apply {
@@ -196,7 +256,17 @@ private class EncryptedSessionStore(context: Context) {
                             id = obj.optString("id"),
                             name = obj.optString("name"),
                             role = obj.optString("role", "DENTIST"),
-                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING")
+                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING"),
+                            expiresAtMillis = if (obj.has("expiresAtMillis") && !obj.isNull("expiresAtMillis")) {
+                                obj.optLong("expiresAtMillis")
+                            } else {
+                                null
+                            },
+                            isUnlimited = obj.optBoolean("isUnlimited", false),
+                            includedDentistSeats = obj.optInt("includedDentistSeats", DEFAULT_INCLUDED_DENTIST_SEATS).coerceAtLeast(1),
+                            extraDentistSeats = obj.optInt("extraDentistSeats", 0).coerceAtLeast(0),
+                            extraSeatFeeAmount = obj.optString("extraSeatFeeAmount", ""),
+                            extraSeatFeeCurrency = obj.optString("extraSeatFeeCurrency", "USD")
                         )
                     )
                 }
@@ -334,14 +404,15 @@ private object SupabaseMultiRoleAuth {
             request("/rest/v1/clinics?select=id,name&order=created_at.asc", "GET", base.accessToken)
         )
 
-        val subStatusByClinic = runCatching {
+        val subMap = runCatching {
             val subs = JSONArray(
-                request("/rest/v1/clinic_subscriptions?select=clinic_id,status", "GET", base.accessToken)
+                request("/rest/v1/clinic_subscriptions?select=*", "GET", base.accessToken)
             )
             buildMap {
                 for (i in 0 until subs.length()) {
                     val obj = subs.optJSONObject(i) ?: continue
-                    put(obj.optString("clinic_id"), obj.optString("status", "TRIALING"))
+                    val cid = obj.optString("clinic_id")
+                    put(cid, obj)
                 }
             }
         }.getOrDefault(emptyMap())
@@ -351,12 +422,30 @@ private object SupabaseMultiRoleAuth {
                 val c = clinicRows.optJSONObject(i) ?: continue
                 val id = c.optString("id")
                 val role = if (isOwner) "OWNER" else roleByClinic[id] ?: continue
+                val subObj = subMap[id]
+                val status = subObj?.optString("status", "TRIALING") ?: "TRIALING"
+                val planType = subObj?.optString("plan_type", "").orEmpty()
+                val exp = subObj?.let {
+                    parseIsoToMillis(it.optString("expires_at"))
+                        ?: parseIsoToMillis(it.optString("trial_ends_at"))
+                }
+                val includedSeats = subObj?.optInt("included_dentist_seats", DEFAULT_INCLUDED_DENTIST_SEATS)
+                    ?.takeIf { it > 0 } ?: DEFAULT_INCLUDED_DENTIST_SEATS
+                val extraSeats = subObj?.optInt("extra_dentist_seats", 0)?.coerceAtLeast(0) ?: 0
+                val feeAmount = subObj?.optString("extra_seat_fee_amount", "").orEmpty()
+                val feeCurrency = subObj?.optString("extra_seat_fee_currency", "USD").orEmpty().ifBlank { "USD" }
                 add(
                     AuthorizedClinic(
                         id = id,
                         name = c.optString("name", "Clinic"),
                         role = role,
-                        subscriptionStatus = subStatusByClinic[id] ?: "TRIALING"
+                        subscriptionStatus = status,
+                        expiresAtMillis = exp,
+                        isUnlimited = planType.equals("UNLIMITED", true),
+                        includedDentistSeats = includedSeats,
+                        extraDentistSeats = extraSeats,
+                        extraSeatFeeAmount = feeAmount,
+                        extraSeatFeeCurrency = feeCurrency
                     )
                 )
             }
@@ -430,6 +519,8 @@ internal fun ClinicApp() {
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+    var showCreateClinicDialog by remember { mutableStateOf(false) }
 
     val direction = if (appLanguage == AppLanguage.ENGLISH) {
         androidx.compose.ui.unit.LayoutDirection.Ltr
@@ -497,7 +588,7 @@ internal fun ClinicApp() {
                                 modifier = Modifier.size(18.dp)
                             )
                             val label = if (activeSession.isReadOnly) {
-                                L("Read-only plan: renew subscription to sync new changes.")
+                                L("Read-only mode: all clinic data is safely retained. Renew or extend access to sync new changes.")
                             } else {
                                 L("Offline mode · Using verified encrypted session")
                             }
@@ -739,6 +830,33 @@ internal fun ClinicApp() {
                                     }
                                 }
 
+                                infoMessage?.let { msg ->
+                                    Spacer(Modifier.height(14.dp))
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.VerifiedUser,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                msg,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Spacer(Modifier.height(20.dp))
                                 Button(
                                     onClick = {
@@ -787,7 +905,33 @@ internal fun ClinicApp() {
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(12.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        infoMessage = null
+                                        errorMessage = null
+                                        showCreateClinicDialog = true
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .testTag("open_customer_register_clinic_button")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.AddBusiness,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        L("Create your clinic (14-day trial)"),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
                                 val incomingToken by PendingInviteBridge.token.collectAsState()
                                 var showInviteDialog by remember { mutableStateOf(false) }
                                 LaunchedEffect(incomingToken) {
@@ -808,6 +952,27 @@ internal fun ClinicApp() {
                                         L("Join clinic with invite link"),
                                         color = MaterialTheme.colorScheme.secondary,
                                         fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (showCreateClinicDialog) {
+                                    CustomerClinicRegistrationDialog(
+                                        onDismiss = { showCreateClinicDialog = false },
+                                        onSignedIn = { verified ->
+                                            showCreateClinicDialog = false
+                                            store.save(verified)
+                                            session = verified
+                                            offlineMode = false
+                                            ActiveCloudSession.current = verified
+                                            password = ""
+                                            errorMessage = null
+                                            infoMessage = null
+                                        },
+                                        onNeedsConfirmation = { registeredEmail, clinicName ->
+                                            showCreateClinicDialog = false
+                                            email = registeredEmail
+                                            errorMessage = null
+                                            infoMessage = "$clinicName: ${lStr("Account created. Confirm your email address, then sign in to start your 14-day trial.")}"
+                                        }
                                     )
                                 }
                                 if (showInviteDialog) {
@@ -846,7 +1011,7 @@ internal fun ClinicApp() {
                                 .size(16.dp)
                         )
                         Text(
-                            L("Offline-ready clinic workspace synced with your DentalClinics web portal. Public registration is disabled."),
+                            L("Offline-ready clinic workspace. Start a new clinic with a 14-day trial or sign in with your invited account. Data is safely retained after expiry."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Start

@@ -76,6 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -146,6 +147,8 @@ internal fun ClinicAppContent(
     var invoicePdfTarget by remember { mutableStateOf<Invoice?>(null) }
     var invoicePdfStatus by remember { mutableStateOf<String?>(null) }
     var showExitDialog by remember { mutableStateOf(false) }
+    var showOwnerCreateClinicDialog by remember { mutableStateOf(false) }
+    var ownerCreateResultMessage by remember { mutableStateOf<String?>(null) }
     val sessionVersion = ui.sessionVersion
     val showSwitchClinicDialog = ui.showSwitchClinicDialog
     val activeSession = remember(sessionVersion) { ActiveCloudSession.current }
@@ -381,6 +384,7 @@ internal fun ClinicAppContent(
         when {
             screen == "clinicSetup" -> Unit
             showExitDialog -> showExitDialog = false
+            showOwnerCreateClinicDialog -> showOwnerCreateClinicDialog = false
             showSwitchClinicDialog -> vm.setShowSwitchClinicDialog(false)
             showPatientDialog -> showPatientDialog = false
             showEditPatientDialog -> showEditPatientDialog = false
@@ -420,6 +424,18 @@ internal fun ClinicAppContent(
                             }
                         },
                         actions = {
+                            if (activeSession != null && activeSession.clinics.size > 1) {
+                                IconButton(
+                                    onClick = { vm.setShowSwitchClinicDialog(true) },
+                                    modifier = Modifier.testTag("topbar_switch_clinic_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.SwapHoriz,
+                                        contentDescription = L("Switch clinic"),
+                                        tint = Color.White
+                                    )
+                                }
+                            }
                             IconButton(onClick = { changeThemeMode(!isDarkMode) }) {
                                 Icon(
                                     imageVector = if (isDarkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
@@ -550,6 +566,7 @@ internal fun ClinicAppContent(
                         "clinicAccounts" -> ClinicAccountsPage(
                             prefs = clinicAccountSettings,
                             sessionVersion = sessionVersion,
+                            onSessionChanged = { vm.bumpSessionVersion() },
                             onOpenTeam = { setScreen("team") }
                         )
                         "home" -> Dashboard(
@@ -557,6 +574,8 @@ internal fun ClinicAppContent(
                             patientsCount = patients.size,
                             appointmentsCount = appointments.size,
                             activeClinic = activeSession?.activeClinic,
+                            isOwner = activeSession?.isOwner == true,
+                            allClinics = activeSession?.clinics.orEmpty(),
                             canSwitchClinic = (activeSession?.clinics?.size ?: 0) > 1,
                             syncUi = syncUi,
                             syncEnabled = activeSession != null && activeSession.activeClinic != null && !activeSession.isReadOnly,
@@ -567,6 +586,8 @@ internal fun ClinicAppContent(
                                     setScreen("team")
                                 }
                             },
+                            onAddClinic = { showOwnerCreateClinicDialog = true },
+                            onManageClinics = { setScreen("clinicAccounts") },
                             onOpenTeam = { setScreen("team") },
                             onOpenBackup = { setScreen("backup") },
                             onSyncPatients = { vm.syncNow() },
@@ -811,10 +832,52 @@ internal fun ClinicAppContent(
             clinics = activeSession.clinics,
             activeClinicId = activeSession.activeClinic?.id.orEmpty(),
             onDismiss = { vm.setShowSwitchClinicDialog(false) },
+            onAddClinic = if (activeSession.isOwner) {
+                {
+                    vm.setShowSwitchClinicDialog(false)
+                    showOwnerCreateClinicDialog = true
+                }
+            } else null,
             onSelect = { chosen ->
                 persistActiveClinicSelection(context, chosen.id)
                 vm.setShowSwitchClinicDialog(false)
                 vm.bumpSessionVersion()
+            }
+        )
+    }
+
+    if (showOwnerCreateClinicDialog && activeSession?.isOwner == true) {
+        OwnerCreateClinicDialog(
+            session = activeSession,
+            onDismiss = { showOwnerCreateClinicDialog = false },
+            onCreated = { created ->
+                showOwnerCreateClinicDialog = false
+                vm.bumpSessionVersion()
+                ownerCreateResultMessage = buildString {
+                    append("${created.clinic.name} — ${lStr("Clinic created.")}")
+                    if (created.inviteSent) {
+                        append("\n${lStr("Manager invitation sent.")}")
+                    } else if (created.note.isNotBlank()) {
+                        append("\n${created.note}")
+                    }
+                }
+            }
+        )
+    }
+
+    ownerCreateResultMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { ownerCreateResultMessage = null },
+            title = { Text(L("Clinic Created")) },
+            text = { Text(msg) },
+            confirmButton = {
+                TextButton(onClick = { ownerCreateResultMessage = null }) { Text(L("Done")) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    ownerCreateResultMessage = null
+                    setScreen("clinicAccounts")
+                }) { Text(L("Manage Clinics")) }
             }
         )
     }
@@ -1157,10 +1220,14 @@ private fun Dashboard(
     patientsCount: Int,
     appointmentsCount: Int,
     activeClinic: AuthorizedClinic?,
+    isOwner: Boolean,
+    allClinics: List<AuthorizedClinic>,
     canSwitchClinic: Boolean,
     syncUi: SyncUiState,
     syncEnabled: Boolean,
     onSwitchClinic: () -> Unit,
+    onAddClinic: () -> Unit,
+    onManageClinics: () -> Unit,
     onOpenTeam: () -> Unit,
     onOpenBackup: () -> Unit,
     onSyncPatients: () -> Unit,
@@ -1267,8 +1334,14 @@ private fun Dashboard(
                                 Icon(
                                     Icons.Outlined.SwapHoriz,
                                     contentDescription = L("Switch clinic"),
-                                    tint = Color.White.copy(alpha = 0.9f),
+                                    tint = ClinicTealLight,
                                     modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    L("Switch"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ClinicTealLight,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -1323,6 +1396,24 @@ private fun Dashboard(
                     HeroStatTile(L("Appointments"), appointmentsCount.toString(), Icons.Outlined.CalendarMonth, Modifier.weight(1f))
                 }
             }
+        }
+
+        // Retained-data read-only warning banner when clinic plan/trial has expired
+        if (activeClinic != null && isAccessReadOnly(activeClinic.effectiveAccess())) {
+            ClinicDataRetainedBanner(
+                clinic = activeClinic,
+                onOpenBackup = onOpenBackup
+            )
+        }
+
+        // Prominent Platform Owner card to add new customer clinics, switch clinics, or manage special durations
+        if (isOwner) {
+            OwnerDashboardClinicsCard(
+                clinics = allClinics,
+                onAddClinic = onAddClinic,
+                onManageClinics = onManageClinics,
+                onSwitchClinic = if (allClinics.size > 1) onSwitchClinic else null
+            )
         }
 
         // Cloud Sync card for bidirectional patient sync
