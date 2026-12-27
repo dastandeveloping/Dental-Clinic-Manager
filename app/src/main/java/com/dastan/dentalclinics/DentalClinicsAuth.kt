@@ -890,12 +890,12 @@ internal fun ClinicApp() {
                                                         } else {
                                                             store.removeSaved(saved.userId)
                                                             savedAccounts = store.savedSessions()
-                                                            errorMessage = L("This saved account needs you to sign in again.")
+                                                            errorMessage = "This saved account needs you to sign in again."
                                                         }
                                                     }.onFailure {
                                                         store.removeSaved(saved.userId)
                                                         savedAccounts = store.savedSessions()
-                                                        errorMessage = it.localizedMessage ?: L("Unable to switch to this account.")
+                                                        errorMessage = it.localizedMessage ?: "Unable to switch to this account."
                                                     }
                                                     busy = false
                                                 }
