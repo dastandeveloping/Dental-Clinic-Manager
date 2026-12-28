@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 
 internal data class ClinicUiState(
     val currentScreen: String = "home",
+    val activeClinicId: String? = null,
     val selectedPatient: Patient? = null,
     val sessionVersion: Int = 0,
     val showSwitchClinicDialog: Boolean = false,
@@ -35,8 +36,11 @@ internal data class ClinicUiState(
 internal class ClinicViewModel(application: Application) : AndroidViewModel(application) {
     private val appSettings = application.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
     private val clinicPrefs = application.getSharedPreferences("clinic_accounts", Context.MODE_PRIVATE)
-    val dao: ClinicDao = ClinicDatabase.get(application).clinicDao()
-    val syncManager = ClinicSyncManager(application, dao, viewModelScope)
+    private val initialClinicId = ActiveCloudSession.current?.activeClinic?.id
+    private val _daoFlow = MutableStateFlow(ClinicDatabase.get(application, initialClinicId).clinicDao())
+    val daoFlow: StateFlow<ClinicDao> = _daoFlow.asStateFlow()
+    val dao: ClinicDao get() = _daoFlow.value
+    val syncManager = ClinicSyncManager(application, _daoFlow.value, viewModelScope)
 
     val syncState: StateFlow<SyncUiState> = syncManager.state
 
@@ -58,6 +62,7 @@ internal class ClinicViewModel(application: Application) : AndroidViewModel(appl
     private val _uiState = MutableStateFlow(
         ClinicUiState(
             currentScreen = initialScreen,
+            activeClinicId = initialClinicId,
             isDarkMode = appSettings.getBoolean("dark_mode", false),
             language = initialLanguage
         )
@@ -81,8 +86,23 @@ internal class ClinicViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun bumpSessionVersion() {
-        syncManager.refreshClinicContext(ActiveCloudSession.current?.activeClinic?.id)
-        _uiState.update { it.copy(sessionVersion = it.sessionVersion + 1) }
+        val nextClinicId = ActiveCloudSession.current?.activeClinic?.id
+        val prevKey = sanitizeClinicStorageKey(_uiState.value.activeClinicId)
+        val nextKey = sanitizeClinicStorageKey(nextClinicId)
+        val clinicChanged = prevKey != nextKey
+        val nextDao = ClinicDatabase.get(getApplication(), nextClinicId).clinicDao()
+        _daoFlow.value = nextDao
+        syncManager.refreshClinicContext(nextClinicId, nextDao)
+        _uiState.update { state ->
+            state.copy(
+                activeClinicId = nextClinicId,
+                selectedPatient = if (clinicChanged) null else state.selectedPatient,
+                currentScreen = if (clinicChanged && state.currentScreen in setOf("patientDetail", "odontogram")) "home" else state.currentScreen,
+                backupStatus = if (clinicChanged) null else state.backupStatus,
+                backupVersion = if (clinicChanged) state.backupVersion + 1 else state.backupVersion,
+                sessionVersion = state.sessionVersion + 1
+            )
+        }
     }
 
     fun setShowSwitchClinicDialog(show: Boolean) {
@@ -109,11 +129,14 @@ internal class ClinicViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun exportBackup(destination: Uri, clinicName: String) {
+    fun exportBackup(destination: Uri, clinicName: String, clinicId: String? = _uiState.value.activeClinicId) {
+        val activeDao = _daoFlow.value
         _uiState.update { it.copy(backupBusy = true, backupStatus = null) }
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
-                runCatching { ClinicBackupManager.exportToUri(getApplication(), dao, destination, clinicName) }
+                runCatching {
+                    ClinicBackupManager.exportToUri(getApplication(), activeDao, destination, clinicName, clinicId)
+                }
             }
             res.onSuccess { preview ->
                 _uiState.update {
@@ -157,10 +180,11 @@ internal class ClinicViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun confirmRestoreBackup(preview: ClinicBackupPreview) {
+        val activeDao = _daoFlow.value
         _uiState.update { it.copy(backupRestorePreview = null, backupBusy = true) }
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
-                runCatching { ClinicBackupManager.restoreFromPreview(dao, preview) }
+                runCatching { ClinicBackupManager.restoreFromPreview(activeDao, preview) }
             }
             res.onSuccess { s ->
                 syncManager.markLocalChange()

@@ -299,12 +299,17 @@ internal fun ClinicTeamScreen(
             }
         }
 
-        // Dentist seats quota & additional fee notice
+        // Dentist seats quota & additional fee notice (My Clinics have permanent unlimited access)
         val activeSeatCount = snapshot?.members?.count { it.active } ?: 0
-        val seatLimitReached = !canAddDentistSeat(activeSeatCount, activeClinic.maxDentistSeats, session.isOwner)
+        val seatLimitReached = !activeClinic.isOwnerClinic &&
+            !canAddDentistSeat(activeSeatCount, activeClinic.maxDentistSeats, session.isOwner, activeClinic.isOwnerClinic)
         val extraFeeLabel = formatExtraSeatFee(activeClinic.extraSeatFeeAmount, activeClinic.extraSeatFeeCurrency)
         Surface(
-            color = if (seatLimitReached) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+            color = when {
+                activeClinic.isOwnerClinic -> ClinicTeal.copy(alpha = 0.14f)
+                seatLimitReached -> MaterialTheme.colorScheme.errorContainer
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            },
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -314,30 +319,52 @@ internal fun ClinicTeamScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = if (seatLimitReached) Icons.Outlined.WarningAmber else Icons.Outlined.Groups,
+                    imageVector = when {
+                        activeClinic.isOwnerClinic -> Icons.Outlined.CheckCircle
+                        seatLimitReached -> Icons.Outlined.WarningAmber
+                        else -> Icons.Outlined.Groups
+                    },
                     contentDescription = null,
-                    tint = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
+                    tint = when {
+                        activeClinic.isOwnerClinic -> ClinicTeal
+                        seatLimitReached -> MaterialTheme.colorScheme.onErrorContainer
+                        else -> MaterialTheme.colorScheme.primary
+                    },
                     modifier = Modifier.padding(top = 2.dp).size(18.dp)
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "${L("Dentist seats")}: $activeSeatCount / ${activeClinic.maxDentistSeats}" +
-                            if (extraFeeLabel.isNotBlank()) " · ${L("Extra dentist fee")}: $extraFeeLabel" else "",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        if (seatLimitReached) {
-                            L("Dentist seat limit reached for this clinic. Contact the Platform Owner to add extra dentist seats (additional fee applies).")
-                        } else if (!session.isOwner) {
-                            L("Each customer account includes 1 clinic. Extra dentists can be added per clinic for an additional fee.")
-                        } else {
-                            L("Platform Owner can increase dentist seats and set an extra fee in Clinic Accounts.")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (activeClinic.isOwnerClinic) {
+                        Text(
+                            L("My Clinic · Permanent"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = ClinicTeal
+                        )
+                        Text(
+                            L("Permanent free access for your own clinic. Never expires and includes unlimited dentists."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    } else {
+                        Text(
+                            "${L("Dentist seats")}: $activeSeatCount / ${activeClinic.maxDentistSeats}" +
+                                if (extraFeeLabel.isNotBlank()) " · ${L("Extra dentist fee")}: $extraFeeLabel" else "",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            if (seatLimitReached) {
+                                L("Dentist seat limit reached for this clinic. Contact the Platform Owner to add extra dentist seats (additional fee applies).")
+                            } else if (!session.isOwner) {
+                                L("Each customer account includes 1 clinic. Extra dentists can be added per clinic for an additional fee.")
+                            } else {
+                                L("Platform Owner can increase dentist seats and set an extra fee in Clinic Accounts.")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -867,32 +894,87 @@ internal fun ClinicSwitcherDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                clinics.forEachIndexed { index, clinic ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onSelect(clinic) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = clinic.id == activeClinicId,
-                            onClick = { onSelect(clinic) }
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(clinic.name, fontWeight = FontWeight.SemiBold)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                ClinicAccessBadge(clinic)
-                                DentistSeatBadge(clinic)
+                val myClinics = clinics.filter { it.isOwnerClinic }
+                val customerClinics = clinics.filterNot { it.isOwnerClinic }
+
+                if (myClinics.isNotEmpty()) {
+                    Text(
+                        L("My Clinics (Permanent)"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = ClinicTeal,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                    )
+                    myClinics.forEachIndexed { index, clinic ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelect(clinic) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = clinic.id == activeClinicId,
+                                onClick = { onSelect(clinic) }
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(clinic.name, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ClinicAccessBadge(clinic)
+                                    DentistSeatBadge(clinic)
+                                }
                             }
                         }
+                        if (index < myClinics.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                     }
-                    if (index < clinics.lastIndex) {
+                }
+
+                if (customerClinics.isNotEmpty()) {
+                    if (myClinics.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    Text(
+                        L("Customer Clinics (Buyers)"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                    )
+                    customerClinics.forEachIndexed { index, clinic ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelect(clinic) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = clinic.id == activeClinicId,
+                                onClick = { onSelect(clinic) }
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(clinic.name, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ClinicAccessBadge(clinic)
+                                    DentistSeatBadge(clinic)
+                                }
+                            }
+                        }
+                        if (index < customerClinics.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                     }
                 }
                 if (onAddClinic != null) {

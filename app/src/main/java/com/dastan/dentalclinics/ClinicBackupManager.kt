@@ -44,10 +44,8 @@ internal object ClinicBackupManager {
         return "DentalClinics-$safeClinic-Backup-$stamp.json"
     }
 
-    suspend fun exportToUri(
-        context: Context,
+    suspend fun exportToJsonString(
         dao: ClinicDao,
-        destination: Uri,
         clinicName: String
     ): ClinicBackupPreview {
         val patients = dao.allPatientsList()
@@ -211,15 +209,6 @@ internal object ClinicBackupManager {
         }
 
         val jsonText = root.toString(2)
-        val out = context.contentResolver.openOutputStream(destination, "w")
-            ?: error("Unable to open the selected backup location.")
-        out.use { it.write(jsonText.toByteArray(Charsets.UTF_8)) }
-
-        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-            .edit()
-            .putString("last_drive_backup_at", exportedAt)
-            .apply()
-
         return ClinicBackupPreview(
             exportedAt = exportedAt,
             clinicName = clinicName,
@@ -233,9 +222,23 @@ internal object ClinicBackupManager {
         )
     }
 
-    fun readPreview(context: Context, source: Uri): ClinicBackupPreview {
-        val raw = context.contentResolver.openInputStream(source)?.bufferedReader()?.use { it.readText() }
-            ?: error("Unable to read the selected backup file.")
+    suspend fun exportToUri(
+        context: Context,
+        dao: ClinicDao,
+        destination: Uri,
+        clinicName: String,
+        clinicId: String? = null
+    ): ClinicBackupPreview {
+        val preview = exportToJsonString(dao, clinicName)
+        val out = context.contentResolver.openOutputStream(destination, "w")
+            ?: error("Unable to open the selected backup location.")
+        out.use { it.write(preview.rawJson.toByteArray(Charsets.UTF_8)) }
+
+        saveLastBackupStamp(context, clinicId, preview.exportedAt)
+        return preview
+    }
+
+    fun readPreviewFromJson(raw: String): ClinicBackupPreview {
         val root = JSONObject(raw.trim())
         require(root.has("patients") || root.has("appointments") || root.has("invoices")) {
             "This file does not look like a DentalClinics backup."
@@ -251,6 +254,12 @@ internal object ClinicBackupManager {
             odontogramCount = root.optJSONArray("odontogram")?.length() ?: 0,
             rawJson = raw
         )
+    }
+
+    fun readPreview(context: Context, source: Uri): ClinicBackupPreview {
+        val raw = context.contentResolver.openInputStream(source)?.bufferedReader()?.use { it.readText() }
+            ?: error("Unable to read the selected backup file.")
+        return readPreviewFromJson(raw)
     }
 
     suspend fun restoreFromPreview(dao: ClinicDao, preview: ClinicBackupPreview): ClinicRestoreSummary {
@@ -537,8 +546,19 @@ internal object ClinicBackupManager {
         )
     }
 
-    fun getLastBackupStamp(context: Context): String? {
-        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-            .getString("last_drive_backup_at", null)
+    fun saveLastBackupStamp(context: Context, clinicId: String?, exportedAt: String) {
+        val key = "last_drive_backup_at_${sanitizeClinicStorageKey(clinicId)}"
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString(key, exportedAt)
+            .apply()
+    }
+
+    fun getLastBackupStamp(context: Context, clinicId: String? = null): String? {
+        val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        val clinicKey = sanitizeClinicStorageKey(clinicId)
+        val scoped = prefs.getString("last_drive_backup_at_$clinicKey", null)
+        if (!scoped.isNullOrBlank()) return scoped
+        return if (clinicKey == "default") prefs.getString("last_drive_backup_at", null) else null
     }
 }

@@ -120,7 +120,7 @@ internal fun ClinicAppContent(
     vm: ClinicViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val dao = vm.dao
+    val dao by vm.daoFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val syncUi by vm.syncState.collectAsStateWithLifecycle()
@@ -152,7 +152,34 @@ internal fun ClinicAppContent(
     val sessionVersion = ui.sessionVersion
     val showSwitchClinicDialog = ui.showSwitchClinicDialog
     val activeSession = remember(sessionVersion) { ActiveCloudSession.current }
+    val activeClinicId = activeSession?.activeClinic?.id
     val selectedPatient = ui.selectedPatient
+
+    // Silent scheduled Google Drive backup check (WhatsApp-style).
+    // Runs only if this clinic already linked a Gmail, schedule is due, and Play Services
+    // grants a token silently without interrupting the user with a popup.
+    LaunchedEffect(activeClinicId, dao) {
+        val clinicTitle = activeSession?.activeClinic?.name ?: "DentalClinic"
+        val driveCfg = ClinicDriveBackupStore.load(context, activeClinicId, clinicTitle)
+        if (!driveCfg.isConnected) return@LaunchedEffect
+        if (!isDriveBackupDue(driveCfg.schedule, driveCfg.lastBackupAtMillis)) return@LaunchedEffect
+        if (!isInternetConnected(context)) return@LaunchedEffect
+        if (driveCfg.wifiOnly && !isWifiConnected(context)) return@LaunchedEffect
+        val outcome = GoogleDriveAuthHelper.authorize(context, driveCfg.connectedEmail)
+        if (outcome is DriveAuthOutcome.Authorized) {
+            runCatching {
+                GoogleDriveBackupClient.backUpClinicNow(
+                    context = context,
+                    accessToken = outcome.accessToken,
+                    clinicId = activeClinicId,
+                    clinicName = clinicTitle,
+                    email = driveCfg.connectedEmail,
+                    dao = dao,
+                    onProgress = {}
+                )
+            }
+        }
+    }
     var importPreview by remember { mutableStateOf<List<Patient>?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
     val patientJsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -194,6 +221,39 @@ internal fun ClinicAppContent(
         }
     }
 
+    var pendingMediaCategory by remember { mutableStateOf(AttachmentCategory.PHOTO) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraFilePath by remember { mutableStateOf<String?>(null) }
+
+    val cameraCaptureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val patient = selectedPatient
+        val uri = pendingCameraUri
+        val filePath = pendingCameraFilePath
+        pendingCameraUri = null
+        pendingCameraFilePath = null
+        if (success && patient != null && uri != null) {
+            val category = pendingMediaCategory
+            scope.launch {
+                val dateLabel = todayIsoDate()
+                val labelPrefix = if (category == AttachmentCategory.XRAY) "X-Ray" else "Photo"
+                dao.addAttachment(
+                    PatientAttachment(
+                        patientCode = patient.code,
+                        displayName = "$labelPrefix $dateLabel",
+                        uri = uri.toString(),
+                        mimeType = "image/jpeg",
+                        category = category.storageKey,
+                        capturedDate = dateLabel
+                    )
+                )
+            }
+        } else if (!filePath.isNullOrBlank()) {
+            runCatching { java.io.File(filePath).delete() }
+        }
+    }
+
     val attachmentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
@@ -206,12 +266,22 @@ internal fun ClinicAppContent(
                             uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                         )
                     } catch (_: SecurityException) { }
+                    val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                    val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Patient document"
+                    val category = guessAttachmentCategory(name, mime)
+                    val savedUri = if (mime.startsWith("image/", true)) {
+                        withContext(Dispatchers.IO) {
+                            copyImageToInternalStorage(context, uri, patient.code, mime, clinicId = activeClinicId)
+                        } ?: uri
+                    } else uri
                     dao.addAttachment(
                         PatientAttachment(
                             patientCode = patient.code,
-                            displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Patient document",
-                            uri = uri.toString(),
-                            mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                            displayName = name,
+                            uri = savedUri.toString(),
+                            mimeType = mime,
+                            category = category.storageKey,
+                            capturedDate = todayIsoDate()
                         )
                     )
                 }
@@ -223,6 +293,7 @@ internal fun ClinicAppContent(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris: List<Uri> ->
         val patient = selectedPatient
+        val chosenCategory = pendingMediaCategory
         if (patient != null && uris.isNotEmpty()) {
             scope.launch {
                 uris.forEach { uri ->
@@ -231,12 +302,27 @@ internal fun ClinicAppContent(
                             uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                         )
                     } catch (_: SecurityException) { }
+                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                    val rawName = uri.lastPathSegment?.substringAfterLast('/')
+                        ?: if (chosenCategory == AttachmentCategory.XRAY) "X-Ray" else "Photo"
+                    val savedUri = if (mime.startsWith("image/", true)) {
+                        withContext(Dispatchers.IO) {
+                            copyImageToInternalStorage(context, uri, patient.code, mime, clinicId = activeClinicId)
+                        } ?: uri
+                    } else uri
+                    val resolvedCategory = if (mime.startsWith("video/", true)) {
+                        AttachmentCategory.DOCUMENT
+                    } else {
+                        chosenCategory
+                    }
                     dao.addAttachment(
                         PatientAttachment(
                             patientCode = patient.code,
-                            displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Gallery photo",
-                            uri = uri.toString(),
-                            mimeType = context.contentResolver.getType(uri) ?: "image/*"
+                            displayName = rawName,
+                            uri = savedUri.toString(),
+                            mimeType = mime,
+                            category = resolvedCategory.storageKey,
+                            capturedDate = todayIsoDate()
                         )
                     )
                 }
@@ -261,12 +347,20 @@ internal fun ClinicAppContent(
                     collectPatientFolderDocuments(context, folderUri)
                 }
                 files.forEach { file ->
+                    val category = guessAttachmentCategory(file.displayName, file.mimeType)
+                    val savedUri = if (file.mimeType.startsWith("image/", true)) {
+                        withContext(Dispatchers.IO) {
+                            copyImageToInternalStorage(context, file.uri, patient.code, file.mimeType, clinicId = activeClinicId)
+                        } ?: file.uri
+                    } else file.uri
                     dao.addAttachment(
                         PatientAttachment(
                             patientCode = patient.code,
                             displayName = file.displayName,
-                            uri = file.uri.toString(),
-                            mimeType = file.mimeType
+                            uri = savedUri.toString(),
+                            mimeType = file.mimeType,
+                            category = category.storageKey,
+                            capturedDate = todayIsoDate()
                         )
                     )
                 }
@@ -274,22 +368,22 @@ internal fun ClinicAppContent(
         }
     }
 
-    val patients by dao.patients().collectAsState(initial = emptyList())
-    val archivedPatients by dao.archivedPatients().collectAsState(initial = emptyList())
-    val appointments by dao.appointments().collectAsState(initial = emptyList())
-    val payments by dao.payments().collectAsState(initial = emptyList())
-    val invoices by dao.invoices().collectAsState(initial = emptyList())
-    val invoiceServices by dao.invoiceServices().collectAsState(initial = emptyList())
-    val invoiceLineItems by dao.allInvoiceLineItems().collectAsState(initial = emptyList())
-    val invoiceDiscounts by dao.allInvoiceCurrencyDiscounts().collectAsState(initial = emptyList())
-    val treatments by dao.treatments().collectAsState(initial = emptyList())
-    val patientAttachments by dao.attachments().collectAsState(initial = emptyList())
+    val patients by remember(dao) { dao.patients() }.collectAsState(initial = emptyList())
+    val archivedPatients by remember(dao) { dao.archivedPatients() }.collectAsState(initial = emptyList())
+    val appointments by remember(dao) { dao.appointments() }.collectAsState(initial = emptyList())
+    val payments by remember(dao) { dao.payments() }.collectAsState(initial = emptyList())
+    val invoices by remember(dao) { dao.invoices() }.collectAsState(initial = emptyList())
+    val invoiceServices by remember(dao) { dao.invoiceServices() }.collectAsState(initial = emptyList())
+    val invoiceLineItems by remember(dao) { dao.allInvoiceLineItems() }.collectAsState(initial = emptyList())
+    val invoiceDiscounts by remember(dao) { dao.allInvoiceCurrencyDiscounts() }.collectAsState(initial = emptyList())
+    val treatments by remember(dao) { dao.treatments() }.collectAsState(initial = emptyList())
+    val patientAttachments by remember(dao) { dao.attachments() }.collectAsState(initial = emptyList())
     val backupExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { destination: Uri? ->
         if (destination != null) {
             val clinicTitle = activeSession?.activeClinic?.name ?: "DentalClinic"
-            vm.exportBackup(destination, clinicTitle)
+            vm.exportBackup(destination, clinicTitle, activeClinicId)
         }
     }
     val backupRestorePicker = rememberLauncherForActivityResult(
@@ -574,11 +668,7 @@ internal fun ClinicAppContent(
                             patientsCount = patients.size,
                             appointmentsCount = appointments.size,
                             activeClinic = activeSession?.activeClinic,
-                            isOwner = activeSession?.isOwner == true,
-                            allClinics = activeSession?.clinics.orEmpty(),
                             canSwitchClinic = (activeSession?.clinics?.size ?: 0) > 1,
-                            syncUi = syncUi,
-                            syncEnabled = activeSession != null && activeSession.activeClinic != null && !activeSession.isReadOnly,
                             onSwitchClinic = {
                                 if ((activeSession?.clinics?.size ?: 0) > 1) {
                                     vm.setShowSwitchClinicDialog(true)
@@ -586,11 +676,8 @@ internal fun ClinicAppContent(
                                     setScreen("team")
                                 }
                             },
-                            onAddClinic = { showOwnerCreateClinicDialog = true },
-                            onManageClinics = { setScreen("clinicAccounts") },
                             onOpenTeam = { setScreen("team") },
                             onOpenBackup = { setScreen("backup") },
-                            onSyncPatients = { vm.syncNow() },
                             onPatients = { setScreen("patients") },
                             onAppointments = { setScreen("appointments") },
                             onAddPatient = { showPatientDialog = true },
@@ -602,12 +689,15 @@ internal fun ClinicAppContent(
                             onBack = { setScreen("more") }
                         )
                         "backup" -> ClinicBackupScreen(
+                            clinicId = activeClinicId,
                             clinicName = activeSession?.activeClinic?.name ?: "DentalClinic",
+                            dao = dao,
+                            totalMediaCount = patientAttachments.size,
                             patientsCount = patients.size + archivedPatients.size,
                             appointmentsCount = appointments.size,
                             invoicesCount = invoices.size,
                             paymentsCount = payments.size,
-                            lastBackupAt = remember(ui.backupVersion) { ClinicBackupManager.getLastBackupStamp(context) },
+                            lastBackupAt = remember(ui.backupVersion, activeClinicId) { ClinicBackupManager.getLastBackupStamp(context, activeClinicId) },
                             lastSyncAt = syncUi.lastSyncAt,
                             busy = ui.backupBusy,
                             statusMessage = ui.backupStatus,
@@ -622,6 +712,7 @@ internal fun ClinicAppContent(
                             },
                             onConfirmRestore = { preview -> vm.confirmRestoreBackup(preview) },
                             onDismissRestore = { vm.dismissRestorePreview() },
+                            onDriveDataChanged = { vm.markLocalDataChanged() },
                             onOpenMediaExport = { setScreen("media") },
                             onBack = { setScreen("more") }
                         )
@@ -640,7 +731,7 @@ internal fun ClinicAppContent(
                             isDarkMode = isDarkMode,
                             language = language,
                             activeClinic = activeSession?.activeClinic,
-                            lastBackupAt = remember(ui.backupVersion) { ClinicBackupManager.getLastBackupStamp(context) },
+                            lastBackupAt = remember(ui.backupVersion, activeClinicId) { ClinicBackupManager.getLastBackupStamp(context, activeClinicId) },
                             lastSyncAt = syncUi.lastSyncAt,
                             onToggleDarkMode = { changeThemeMode(it) },
                             onChangeLanguage = { changeAppLanguage(it) },
@@ -684,12 +775,27 @@ internal fun ClinicAppContent(
                                     invoicePdfLauncher.launch("${item.invoiceNumber}.pdf")
                                 },
                                 onOpenOdontogram = { setScreen("odontogram") },
-                                onAddAttachment = { attachmentPicker.launch(arrayOf("image/*", "application/pdf", "*/*")) },
-                                onAddFromGallery = { galleryAlbumPicker.launch(
-                                    androidx.activity.result.PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                onTakeCamera = { category ->
+                                    pendingMediaCategory = category
+                                    val (file, uri) = createCameraCaptureTarget(context, patient.code, clinicId = activeClinicId)
+                                    pendingCameraFilePath = file.absolutePath
+                                    pendingCameraUri = uri
+                                    runCatching { cameraCaptureLauncher.launch(uri) }
+                                        .onFailure {
+                                            pendingCameraUri = null
+                                            pendingCameraFilePath = null
+                                            runCatching { file.delete() }
+                                        }
+                                },
+                                onPickImages = { category ->
+                                    pendingMediaCategory = category
+                                    galleryAlbumPicker.launch(
+                                        androidx.activity.result.PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        )
                                     )
-                                ) },
+                                },
+                                onAddAttachment = { attachmentPicker.launch(arrayOf("application/pdf", "image/*", "*/*")) },
                                 onAddFolder = { patientFolderPicker.launch(null) },
                                 onOpenAttachment = { attachment ->
                                     val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -698,14 +804,24 @@ internal fun ClinicAppContent(
                                     }
                                     runCatching { context.startActivity(intent) }
                                 },
-                                onDeleteAttachment = { scope.launch { dao.deleteAttachment(it.id) } }
+                                onUpdateAttachment = { updated ->
+                                    scope.launch { dao.updateAttachment(updated) }
+                                },
+                                onDeleteAttachment = { target ->
+                                    scope.launch {
+                                        dao.deleteAttachment(target.id)
+                                        withContext(Dispatchers.IO) {
+                                            deleteInternalMediaFileIfOwned(context, target.uri)
+                                        }
+                                    }
+                                }
                             )
                             }
                         }
                         "odontogram" -> selectedPatient?.let { patient ->
                             OdontogramPage(
                                 patient = patient,
-                                entries = dao.odontogram(patient.code).collectAsState(initial = emptyList()).value,
+                                entries = remember(dao, patient.code) { dao.odontogram(patient.code) }.collectAsState(initial = emptyList()).value,
                                 onBack = { setScreen("patientDetail") },
                                 onSave = { tooth, surface, condition ->
                                     scope.launch {
@@ -730,6 +846,20 @@ internal fun ClinicAppContent(
                             }
                         )
                         "more" -> MorePage(
+                            activeClinic = activeSession?.activeClinic,
+                            isOwner = activeSession?.isOwner == true,
+                            allClinics = activeSession?.clinics.orEmpty(),
+                            syncUi = syncUi,
+                            syncEnabled = activeSession != null && activeSession.activeClinic != null && !activeSession.isReadOnly,
+                            onAddClinic = { showOwnerCreateClinicDialog = true },
+                            onSwitchClinic = {
+                                if ((activeSession?.clinics?.size ?: 0) > 1) {
+                                    vm.setShowSwitchClinicDialog(true)
+                                } else {
+                                    setScreen("team")
+                                }
+                            },
+                            onSyncPatients = { vm.syncNow() },
                             onTeam = { setScreen("team") },
                             onBackup = { setScreen("backup") },
                             onReports = { setScreen("reports") },
@@ -1105,6 +1235,14 @@ internal fun ClinicAppContent(
 
 @Composable
 private fun MorePage(
+    activeClinic: AuthorizedClinic?,
+    isOwner: Boolean,
+    allClinics: List<AuthorizedClinic>,
+    syncUi: SyncUiState,
+    syncEnabled: Boolean,
+    onAddClinic: () -> Unit,
+    onSwitchClinic: () -> Unit,
+    onSyncPatients: () -> Unit,
     onTeam: () -> Unit,
     onBackup: () -> Unit,
     onReports: () -> Unit,
@@ -1116,6 +1254,17 @@ private fun MorePage(
     onCurrencyConverter: () -> Unit,
     onClinicAccounts: () -> Unit
 ) {
+    val syncBusy = syncUi.status is SyncStatus.Syncing
+    val lastSyncAt = syncUi.lastSyncAt
+    val syncMessage = when (val st = syncUi.status) {
+        is SyncStatus.Synced -> st.message
+        is SyncStatus.Error -> st.message
+        is SyncStatus.PendingOffline -> "${st.pendingChanges} ${L("pending changes queued — will auto-sync when online.")}"
+        SyncStatus.Syncing -> L("Syncing records with cloud...")
+        SyncStatus.Idle -> if (syncUi.pendingChanges > 0) "${syncUi.pendingChanges} ${L("local changes ready to sync.")}" else null
+    }
+    val syncIsError = syncUi.status is SyncStatus.Error
+
     Column(
         Modifier
             .fillMaxSize()
@@ -1134,6 +1283,118 @@ private fun MorePage(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(4.dp))
+
+        // Platform Owner card to add/switch clinics or manage customer buyers
+        if (isOwner) {
+            OwnerDashboardClinicsCard(
+                clinics = allClinics,
+                onAddClinic = onAddClinic,
+                onManageClinics = onClinicAccounts,
+                onSwitchClinic = if (allClinics.size > 1) onSwitchClinic else null
+            )
+        }
+
+        // Cloud Sync & Backup card moved from Dashboard into More
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(20.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ClinicTeal.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (syncMessage != null && !syncIsError) Icons.Outlined.CloudDone else Icons.Outlined.CloudSync,
+                            contentDescription = null,
+                            tint = ClinicTeal,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            L("Cloud Sync"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            buildString {
+                                append(activeClinic?.name ?: L("Offline local workspace"))
+                                if (!lastSyncAt.isNullOrBlank()) append(" · $lastSyncAt")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onSyncPatients,
+                        enabled = syncEnabled && !syncBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        if (syncBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        } else {
+                            Text(L("Sync All"), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onBackup,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(L("Backup to Google Drive"), maxLines = 1)
+                }
+                syncMessage?.let { msg ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (syncIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = if (syncIsError) MaterialTheme.colorScheme.error else ClinicTeal,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (syncIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
         ActionCard(L("Backup & Restore (Google Drive)"), onBackup, Icons.Outlined.Backup, ClinicTeal)
         ActionCard(L("Clinic Reports & Analytics"), onReports, Icons.Outlined.Analytics, Color(0xFF16A34A))
         ActionCard(L("Team & Invitations"), onTeam, Icons.Outlined.Groups, Color(0xFF2563EB))
@@ -1220,32 +1481,15 @@ private fun Dashboard(
     patientsCount: Int,
     appointmentsCount: Int,
     activeClinic: AuthorizedClinic?,
-    isOwner: Boolean,
-    allClinics: List<AuthorizedClinic>,
     canSwitchClinic: Boolean,
-    syncUi: SyncUiState,
-    syncEnabled: Boolean,
     onSwitchClinic: () -> Unit,
-    onAddClinic: () -> Unit,
-    onManageClinics: () -> Unit,
     onOpenTeam: () -> Unit,
     onOpenBackup: () -> Unit,
-    onSyncPatients: () -> Unit,
     onPatients: () -> Unit,
     onAppointments: () -> Unit,
     onAddPatient: () -> Unit,
     onAddAppointment: () -> Unit
 ) {
-    val syncBusy = syncUi.status is SyncStatus.Syncing
-    val lastSyncAt = syncUi.lastSyncAt
-    val syncMessage = when (val st = syncUi.status) {
-        is SyncStatus.Synced -> st.message
-        is SyncStatus.Error -> st.message
-        is SyncStatus.PendingOffline -> "${st.pendingChanges} ${L("pending changes queued — will auto-sync when online.")}"
-        SyncStatus.Syncing -> L("Syncing records with cloud...")
-        SyncStatus.Idle -> if (syncUi.pendingChanges > 0) "${syncUi.pendingChanges} ${L("local changes ready to sync.")}" else null
-    }
-    val syncIsError = syncUi.status is SyncStatus.Error
     val todayLabel = remember {
         SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
     }
@@ -1267,10 +1511,12 @@ private fun Dashboard(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    strings("home"),
+                    activeClinic?.name?.ifBlank { strings("home") } ?: strings("home"),
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     localizeMonthYear(todayLabel, LocalAppLanguage.current),
@@ -1404,121 +1650,6 @@ private fun Dashboard(
                 clinic = activeClinic,
                 onOpenBackup = onOpenBackup
             )
-        }
-
-        // Prominent Platform Owner card to add new customer clinics, switch clinics, or manage special durations
-        if (isOwner) {
-            OwnerDashboardClinicsCard(
-                clinics = allClinics,
-                onAddClinic = onAddClinic,
-                onManageClinics = onManageClinics,
-                onSwitchClinic = if (allClinics.size > 1) onSwitchClinic else null
-            )
-        }
-
-        // Cloud Sync card for bidirectional patient sync
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ClinicTeal.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (syncMessage != null && !syncIsError) Icons.Outlined.CloudDone else Icons.Outlined.CloudSync,
-                            contentDescription = null,
-                            tint = ClinicTeal,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            L("Cloud Sync"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            buildString {
-                                append(activeClinic?.name ?: L("Offline local workspace"))
-                                if (!lastSyncAt.isNullOrBlank()) append(" · $lastSyncAt")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onSyncPatients,
-                        enabled = syncEnabled && !syncBusy,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        if (syncBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        } else {
-                            Text(L("Sync All"), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenBackup,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp)
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(L("Backup to Google Drive"), maxLines = 1)
-                    }
-                }
-                syncMessage?.let { msg ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (syncIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
-                            contentDescription = null,
-                            tint = if (syncIsError) MaterialTheme.colorScheme.error else ClinicTeal,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (syncIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
         }
 
         Text(
@@ -1856,10 +1987,12 @@ private fun PatientProfilePage(
     onToggleInvoiceLock: (Invoice) -> Unit,
     onExportInvoicePdf: (Invoice) -> Unit,
     onOpenOdontogram: () -> Unit,
+    onTakeCamera: (AttachmentCategory) -> Unit,
+    onPickImages: (AttachmentCategory) -> Unit,
     onAddAttachment: () -> Unit,
-    onAddFromGallery: () -> Unit,
     onAddFolder: () -> Unit,
     onOpenAttachment: (PatientAttachment) -> Unit,
+    onUpdateAttachment: (PatientAttachment) -> Unit,
     onDeleteAttachment: (PatientAttachment) -> Unit
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1986,28 +2119,18 @@ private fun PatientProfilePage(
             if (payments.isEmpty()) Text("No payments recorded.")
             payments.forEach { Text("${it.amount} ${it.currency} • ${it.date} ${it.note}") }
         } }
-        item { ProfileSection("Patient documents (${attachments.size})") {
-            Text("Files added here stay linked to patient ID ${patient.code}.", color = MaterialTheme.colorScheme.tertiary)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAddAttachment, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
-                    Text("＋ Add documents")
-                }
-                OutlinedButton(onClick = onAddFromGallery, modifier = Modifier.weight(1f)) {
-                    Text("＋ Gallery albums")
-                }
-            }
-            OutlinedButton(onClick = onAddFolder, modifier = Modifier.fillMaxWidth()) {
-                Text("＋ Import existing Gallery folder")
-            }
-            if (attachments.isEmpty()) Text("No documents uploaded yet.")
-            attachments.forEach { file ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onOpenAttachment(file) }, modifier = Modifier.weight(1f)) {
-                        Text(file.displayName, maxLines = 2)
-                    }
-                    TextButton(onClick = { onDeleteAttachment(file) }) { Text(L("Delete"), color = Color(0xFFB3261E)) }
-                }
-            }
+        item { ProfileSection("X-Rays, Photos & Documents (${attachments.size})") {
+            PatientMediaSection(
+                patientCode = patient.code,
+                attachments = attachments,
+                onTakeCamera = onTakeCamera,
+                onPickImages = onPickImages,
+                onPickDocuments = onAddAttachment,
+                onPickFolder = onAddFolder,
+                onOpenDocumentExternal = onOpenAttachment,
+                onUpdateAttachment = onUpdateAttachment,
+                onDeleteAttachment = onDeleteAttachment
+            )
         } }
     }
 }

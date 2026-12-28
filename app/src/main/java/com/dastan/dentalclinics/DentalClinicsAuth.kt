@@ -98,6 +98,7 @@ internal data class AuthorizedClinic(
     val subscriptionStatus: String = "TRIALING",
     val expiresAtMillis: Long? = null,
     val isUnlimited: Boolean = false,
+    val isOwnerClinic: Boolean = false,
     val includedDentistSeats: Int = DEFAULT_INCLUDED_DENTIST_SEATS,
     val extraDentistSeats: Int = 0,
     val extraSeatFeeAmount: String = "",
@@ -108,16 +109,17 @@ internal data class AuthorizedClinic(
 
     fun effectiveAccess(nowMillis: Long = System.currentTimeMillis()): EffectiveClinicAccess {
         val mode = when {
-            isUnlimited -> ClinicPlanMode.UNLIMITED
+            isOwnerClinic || isUnlimited -> ClinicPlanMode.UNLIMITED
             subscriptionStatus.equals("ACTIVE", true) -> ClinicPlanMode.CUSTOM_DAYS
             else -> ClinicPlanMode.TRIAL_14_DAYS
         }
         return computeEffectiveAccess(
             ClinicAccessMetadata(
                 clinicId = id,
+                category = if (isOwnerClinic) ClinicCategory.OWNER_OWNED else ClinicCategory.CUSTOMER,
                 planMode = mode,
-                expiresAtMillis = expiresAtMillis,
-                serverStatus = subscriptionStatus,
+                expiresAtMillis = if (isOwnerClinic) null else expiresAtMillis,
+                serverStatus = if (isOwnerClinic) "OWNER_PERMANENT" else subscriptionStatus,
                 includedDentistSeats = includedDentistSeats,
                 extraDentistSeats = extraDentistSeats,
                 extraSeatFeeAmount = extraSeatFeeAmount,
@@ -128,7 +130,7 @@ internal data class AuthorizedClinic(
     }
 
     fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Int? {
-        if (isUnlimited) return null
+        if (isOwnerClinic || isUnlimited) return null
         val exp = expiresAtMillis ?: return null
         val diff = exp - nowMillis
         if (diff <= 0L) return 0
@@ -150,7 +152,7 @@ internal data class SupabaseSession(
         get() = clinics.firstOrNull { it.id == activeClinicId } ?: clinics.firstOrNull()
 
     val isReadOnly: Boolean
-        get() = !isOwner && activeClinic?.let { isAccessReadOnly(it.effectiveAccess()) } == true
+        get() = !isOwner && activeClinic?.let { !it.isOwnerClinic && isAccessReadOnly(it.effectiveAccess()) } == true
 }
 
 internal class AuthDeniedException(message: String) : IllegalStateException(message)
@@ -213,6 +215,7 @@ private class EncryptedSessionStore(context: Context) {
                     .put("role", c.role)
                     .put("subscriptionStatus", c.subscriptionStatus)
                     .put("isUnlimited", c.isUnlimited)
+                    .put("isOwnerClinic", c.isOwnerClinic)
                     .put("includedDentistSeats", c.includedDentistSeats)
                     .put("extraDentistSeats", c.extraDentistSeats)
                     .put("extraSeatFeeAmount", c.extraSeatFeeAmount)
@@ -251,18 +254,26 @@ private class EncryptedSessionStore(context: Context) {
             val clinics = buildList {
                 for (i in 0 until clinicsArr.length()) {
                     val obj = clinicsArr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name")
+                    val storedStatus = obj.optString("subscriptionStatus", "TRIALING")
+                    val storedIsOwner = obj.optBoolean("isOwnerClinic", false) ||
+                        storedStatus.equals("OWNER_PERMANENT", true) ||
+                        isKnownOwnerClinicName(name)
                     add(
                         AuthorizedClinic(
                             id = obj.optString("id"),
-                            name = obj.optString("name"),
+                            name = name,
                             role = obj.optString("role", "DENTIST"),
-                            subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING"),
-                            expiresAtMillis = if (obj.has("expiresAtMillis") && !obj.isNull("expiresAtMillis")) {
+                            subscriptionStatus = if (storedIsOwner) "OWNER_PERMANENT" else storedStatus,
+                            expiresAtMillis = if (storedIsOwner) {
+                                null
+                            } else if (obj.has("expiresAtMillis") && !obj.isNull("expiresAtMillis")) {
                                 obj.optLong("expiresAtMillis")
                             } else {
                                 null
                             },
-                            isUnlimited = obj.optBoolean("isUnlimited", false),
+                            isUnlimited = storedIsOwner || obj.optBoolean("isUnlimited", false),
+                            isOwnerClinic = storedIsOwner,
                             includedDentistSeats = obj.optInt("includedDentistSeats", DEFAULT_INCLUDED_DENTIST_SEATS).coerceAtLeast(1),
                             extraDentistSeats = obj.optInt("extraDentistSeats", 0).coerceAtLeast(0),
                             extraSeatFeeAmount = obj.optString("extraSeatFeeAmount", ""),
@@ -369,7 +380,7 @@ private object SupabaseMultiRoleAuth {
         )
     }
 
-    private fun loadAuthorizedAccess(base: SupabaseSession): SupabaseSession {
+    private fun loadAuthorizedAccess(context: Context, base: SupabaseSession): SupabaseSession {
         val user = JSONObject(request("/auth/v1/user", "GET", base.accessToken))
         val authenticatedId = user.optString("id")
         val authenticatedEmail = user.optString("email").ifBlank { base.email }
@@ -422,26 +433,54 @@ private object SupabaseMultiRoleAuth {
                 val c = clinicRows.optJSONObject(i) ?: continue
                 val id = c.optString("id")
                 val role = if (isOwner) "OWNER" else roleByClinic[id] ?: continue
+                val clinicName = c.optString("name", "Clinic")
                 val subObj = subMap[id]
-                val status = subObj?.optString("status", "TRIALING") ?: "TRIALING"
-                val planType = subObj?.optString("plan_type", "").orEmpty()
-                val exp = subObj?.let {
+                val cachedMeta = ClinicAccessStore.load(context, id)
+                val status = subObj?.optString("status", "")?.ifBlank { null }
+                    ?: cachedMeta?.serverStatus ?: "TRIALING"
+                val planType = subObj?.optString("plan_type", "")?.ifBlank { null }
+                    ?: cachedMeta?.planMode?.name.orEmpty()
+                val categoryRaw = subObj?.optString("clinic_category", "").orEmpty()
+                val resolvedCategory = resolveClinicCategory(
+                    serverCategory = categoryRaw,
+                    serverStatus = status,
+                    cachedCategory = cachedMeta?.category,
+                    clinicName = clinicName
+                )
+                val isOwnerOwned = resolvedCategory == ClinicCategory.OWNER_OWNED
+                if (isOwnerOwned && cachedMeta?.isOwnerOwned != true) {
+                    ClinicAccessStore.save(
+                        context,
+                        buildOwnerOwnedClinicMetadata(
+                            clinicId = id,
+                            nowMillis = cachedMeta?.startedAtMillis ?: System.currentTimeMillis()
+                        )
+                    )
+                }
+                val exp = if (isOwnerOwned) null else subObj?.let {
                     parseIsoToMillis(it.optString("expires_at"))
                         ?: parseIsoToMillis(it.optString("trial_ends_at"))
+                } ?: cachedMeta?.expiresAtMillis
+                val includedSeats = subObj?.optInt("included_dentist_seats", 0)
+                    ?.takeIf { it > 0 } ?: cachedMeta?.includedDentistSeats ?: DEFAULT_INCLUDED_DENTIST_SEATS
+                val extraSeats = if (subObj != null && subObj.has("extra_dentist_seats") && !subObj.isNull("extra_dentist_seats")) {
+                    subObj.optInt("extra_dentist_seats", 0).coerceAtLeast(0)
+                } else {
+                    cachedMeta?.extraDentistSeats ?: 0
                 }
-                val includedSeats = subObj?.optInt("included_dentist_seats", DEFAULT_INCLUDED_DENTIST_SEATS)
-                    ?.takeIf { it > 0 } ?: DEFAULT_INCLUDED_DENTIST_SEATS
-                val extraSeats = subObj?.optInt("extra_dentist_seats", 0)?.coerceAtLeast(0) ?: 0
-                val feeAmount = subObj?.optString("extra_seat_fee_amount", "").orEmpty()
-                val feeCurrency = subObj?.optString("extra_seat_fee_currency", "USD").orEmpty().ifBlank { "USD" }
+                val feeAmount = subObj?.optString("extra_seat_fee_amount", "")?.ifBlank { null }
+                    ?: cachedMeta?.extraSeatFeeAmount.orEmpty()
+                val feeCurrency = subObj?.optString("extra_seat_fee_currency", "")?.ifBlank { null }
+                    ?: cachedMeta?.extraSeatFeeCurrency ?: "USD"
                 add(
                     AuthorizedClinic(
                         id = id,
                         name = c.optString("name", "Clinic"),
                         role = role,
-                        subscriptionStatus = status,
+                        subscriptionStatus = if (isOwnerOwned) "OWNER_PERMANENT" else status,
                         expiresAtMillis = exp,
-                        isUnlimited = planType.equals("UNLIMITED", true),
+                        isUnlimited = isOwnerOwned || planType.equals("UNLIMITED", true),
+                        isOwnerClinic = isOwnerOwned,
                         includedDentistSeats = includedSeats,
                         extraDentistSeats = extraSeats,
                         extraSeatFeeAmount = feeAmount,
@@ -462,16 +501,16 @@ private object SupabaseMultiRoleAuth {
         )
     }
 
-    fun signIn(email: String, password: String): SupabaseSession {
+    fun signIn(context: Context, email: String, password: String): SupabaseSession {
         require(email.isNotBlank() && password.isNotBlank()) { "Enter your email and password." }
         val body = JSONObject().put("email", email.trim()).put("password", password)
         val rawSession = parseTokenResponse(
             JSONObject(request("/auth/v1/token?grant_type=password", "POST", body = body))
         )
-        return loadAuthorizedAccess(rawSession)
+        return loadAuthorizedAccess(context, rawSession)
     }
 
-    fun restoreOrRefresh(store: EncryptedSessionStore): Pair<SupabaseSession?, Boolean> {
+    fun restoreOrRefresh(context: Context, store: EncryptedSessionStore): Pair<SupabaseSession?, Boolean> {
         val cached = store.read() ?: return Pair(null, false)
         return try {
             var session = cached
@@ -484,7 +523,7 @@ private object SupabaseMultiRoleAuth {
                 )
                 session = refreshed.copy(activeClinicId = cached.activeClinicId)
             }
-            val verified = loadAuthorizedAccess(session)
+            val verified = loadAuthorizedAccess(context, session)
             store.save(verified)
             Pair(verified, false)
         } catch (denied: AuthDeniedException) {
@@ -530,7 +569,7 @@ internal fun ClinicApp() {
 
     LaunchedEffect(Unit) {
         val restored = withContext(Dispatchers.IO) {
-            runCatching { SupabaseMultiRoleAuth.restoreOrRefresh(store) }
+            runCatching { SupabaseMultiRoleAuth.restoreOrRefresh(context, store) }
         }
         restored.onSuccess { (loaded, isOffline) ->
             session = loaded
@@ -864,7 +903,7 @@ internal fun ClinicApp() {
                                         errorMessage = null
                                         scope.launch {
                                             val result = withContext(Dispatchers.IO) {
-                                                runCatching { SupabaseMultiRoleAuth.signIn(email, password) }
+                                                runCatching { SupabaseMultiRoleAuth.signIn(context, email, password) }
                                             }
                                             result.onSuccess { verified ->
                                                 store.save(verified)

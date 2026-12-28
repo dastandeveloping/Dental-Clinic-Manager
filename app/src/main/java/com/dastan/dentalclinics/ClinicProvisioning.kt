@@ -18,6 +18,11 @@ internal const val DEFAULT_TRIAL_DAYS = 14
 internal const val DAY_IN_MILLIS = 86_400_000L
 internal const val DEFAULT_INCLUDED_DENTIST_SEATS = 1
 
+internal enum class ClinicCategory {
+    OWNER_OWNED,
+    CUSTOMER
+}
+
 internal enum class ClinicPlanMode {
     TRIAL_14_DAYS,
     CUSTOM_DAYS,
@@ -25,6 +30,7 @@ internal enum class ClinicPlanMode {
 }
 
 internal enum class EffectiveClinicAccess {
+    OWNER_PERMANENT,
     TRIALING,
     ACTIVE,
     UNLIMITED,
@@ -34,6 +40,7 @@ internal enum class EffectiveClinicAccess {
 
 internal data class ClinicAccessMetadata(
     val clinicId: String,
+    val category: ClinicCategory = ClinicCategory.CUSTOMER,
     val planMode: ClinicPlanMode = ClinicPlanMode.TRIAL_14_DAYS,
     val startedAtMillis: Long = System.currentTimeMillis(),
     val expiresAtMillis: Long? = null,
@@ -44,8 +51,11 @@ internal data class ClinicAccessMetadata(
     val extraSeatFeeAmount: String = "",
     val extraSeatFeeCurrency: String = "USD"
 ) {
+    val isOwnerOwned: Boolean
+        get() = category == ClinicCategory.OWNER_OWNED || serverStatus.equals("OWNER_PERMANENT", true)
+
     val isUnlimited: Boolean
-        get() = planMode == ClinicPlanMode.UNLIMITED || serverStatus.equals("UNLIMITED", true)
+        get() = isOwnerOwned || planMode == ClinicPlanMode.UNLIMITED || serverStatus.equals("UNLIMITED", true)
 
     val maxDentistSeats: Int
         get() = totalDentistSeats(includedDentistSeats, extraDentistSeats)
@@ -54,8 +64,12 @@ internal data class ClinicAccessMetadata(
 internal fun totalDentistSeats(includedSeats: Int, extraSeats: Int): Int =
     includedSeats.coerceAtLeast(1) + extraSeats.coerceAtLeast(0)
 
-internal fun canAddDentistSeat(activeMemberCount: Int, maxDentistSeats: Int, isOwner: Boolean): Boolean =
-    isOwner || activeMemberCount < maxDentistSeats.coerceAtLeast(1)
+internal fun canAddDentistSeat(
+    activeMemberCount: Int,
+    maxDentistSeats: Int,
+    isOwner: Boolean,
+    isOwnerClinic: Boolean = false
+): Boolean = isOwner || isOwnerClinic || activeMemberCount < maxDentistSeats.coerceAtLeast(1)
 
 internal fun canCreateMultipleClinics(isOwner: Boolean): Boolean = isOwner
 
@@ -64,6 +78,51 @@ internal fun formatExtraSeatFee(amount: String, currency: String): String {
     if (cleanAmount.isBlank()) return ""
     val cleanCurrency = currency.trim().uppercase(Locale.US).ifBlank { "USD" }
     return "$cleanAmount $cleanCurrency"
+}
+
+internal fun buildOwnerOwnedClinicMetadata(
+    clinicId: String,
+    nowMillis: Long = System.currentTimeMillis()
+): ClinicAccessMetadata = ClinicAccessMetadata(
+    clinicId = clinicId,
+    category = ClinicCategory.OWNER_OWNED,
+    planMode = ClinicPlanMode.UNLIMITED,
+    startedAtMillis = nowMillis,
+    expiresAtMillis = null,
+    serverStatus = "OWNER_PERMANENT",
+    createdBy = "OWNER",
+    includedDentistSeats = DEFAULT_INCLUDED_DENTIST_SEATS,
+    extraDentistSeats = 0,
+    extraSeatFeeAmount = "",
+    extraSeatFeeCurrency = "USD"
+)
+
+private val DEFAULT_OWNER_CLINIC_NAMES = setOf(
+    "dr dastan ali",
+    "q clinic"
+)
+
+internal fun isKnownOwnerClinicName(clinicName: String): Boolean {
+    val normalized = clinicName
+        .trim()
+        .replace(".", "")
+        .replace(Regex("\\s+"), " ")
+        .lowercase(Locale.US)
+    return normalized in DEFAULT_OWNER_CLINIC_NAMES
+}
+
+internal fun resolveClinicCategory(
+    serverCategory: String,
+    serverStatus: String,
+    cachedCategory: ClinicCategory?,
+    clinicName: String = ""
+): ClinicCategory = when {
+    serverCategory.equals(ClinicCategory.OWNER_OWNED.name, true) ||
+        serverStatus.equals("OWNER_PERMANENT", true) -> ClinicCategory.OWNER_OWNED
+    serverCategory.equals(ClinicCategory.CUSTOMER.name, true) -> ClinicCategory.CUSTOMER
+    isKnownOwnerClinicName(clinicName) -> ClinicCategory.OWNER_OWNED
+    cachedCategory != null -> cachedCategory
+    else -> ClinicCategory.CUSTOMER
 }
 
 internal fun buildClinicAccessMetadata(
@@ -140,6 +199,7 @@ internal fun computeEffectiveAccess(
     meta: ClinicAccessMetadata,
     nowMillis: Long = System.currentTimeMillis()
 ): EffectiveClinicAccess {
+    if (meta.isOwnerOwned) return EffectiveClinicAccess.OWNER_PERMANENT
     val status = meta.serverStatus.trim().uppercase(Locale.US)
     if (status == "SUSPENDED") return EffectiveClinicAccess.SUSPENDED_READ_ONLY
     if (status == "EXPIRED" || status == "READ_ONLY") return EffectiveClinicAccess.EXPIRED_READ_ONLY
@@ -158,7 +218,7 @@ internal fun computeRemainingDays(
     meta: ClinicAccessMetadata,
     nowMillis: Long = System.currentTimeMillis()
 ): Int? {
-    if (meta.isUnlimited) return null
+    if (meta.isOwnerOwned || meta.isUnlimited) return null
     val expiresAt = meta.expiresAtMillis ?: return null
     val remainingMs = expiresAt - nowMillis
     if (remainingMs <= 0L) return 0
@@ -220,6 +280,7 @@ internal object ClinicAccessStore {
     fun save(context: Context, meta: ClinicAccessMetadata) {
         val json = JSONObject()
             .put("clinicId", meta.clinicId)
+            .put("category", meta.category.name)
             .put("planMode", meta.planMode.name)
             .put("startedAtMillis", meta.startedAtMillis)
             .put("serverStatus", meta.serverStatus)
@@ -244,11 +305,15 @@ internal object ClinicAccessStore {
             .getString("meta_$clinicId", null) ?: return null
         return runCatching {
             val obj = JSONObject(raw)
+            val category = runCatching {
+                ClinicCategory.valueOf(obj.optString("category", ClinicCategory.CUSTOMER.name))
+            }.getOrDefault(ClinicCategory.CUSTOMER)
             val mode = runCatching {
                 ClinicPlanMode.valueOf(obj.optString("planMode", ClinicPlanMode.TRIAL_14_DAYS.name))
             }.getOrDefault(ClinicPlanMode.TRIAL_14_DAYS)
             ClinicAccessMetadata(
                 clinicId = obj.optString("clinicId", clinicId),
+                category = category,
                 planMode = mode,
                 startedAtMillis = obj.optLong("startedAtMillis", System.currentTimeMillis()),
                 expiresAtMillis = if (obj.has("expiresAtMillis") && !obj.isNull("expiresAtMillis")) {
@@ -280,6 +345,7 @@ internal object ClinicAccessStore {
                     .put("role", c.role)
                     .put("subscriptionStatus", c.subscriptionStatus)
                     .put("isUnlimited", c.isUnlimited)
+                    .put("isOwnerClinic", c.isOwnerClinic)
                     .put("includedDentistSeats", c.includedDentistSeats)
                     .put("extraDentistSeats", c.extraDentistSeats)
                     .put("extraSeatFeeAmount", c.extraSeatFeeAmount)
@@ -311,6 +377,7 @@ internal object ClinicAccessStore {
                                 null
                             },
                             isUnlimited = o.optBoolean("isUnlimited", false),
+                            isOwnerClinic = o.optBoolean("isOwnerClinic", false),
                             includedDentistSeats = o.optInt("includedDentistSeats", DEFAULT_INCLUDED_DENTIST_SEATS).coerceAtLeast(1),
                             extraDentistSeats = o.optInt("extraDentistSeats", 0).coerceAtLeast(0),
                             extraSeatFeeAmount = o.optString("extraSeatFeeAmount", ""),
@@ -390,17 +457,18 @@ internal object ClinicProvisioningApi {
     }
 
     private fun upsertSubscriptionRow(accessToken: String, meta: ClinicAccessMetadata) {
-        val statusValue = meta.serverStatus
+        val statusValue = if (meta.isOwnerOwned) "OWNER_PERMANENT" else meta.serverStatus
         val seatPayload = JSONObject()
             .put("clinic_id", meta.clinicId)
             .put("status", statusValue)
+            .put("clinic_category", meta.category.name)
             .put("plan_type", meta.planMode.name)
             .put("included_dentist_seats", meta.includedDentistSeats)
             .put("extra_dentist_seats", meta.extraDentistSeats)
             .put("extra_seat_fee_amount", meta.extraSeatFeeAmount)
             .put("extra_seat_fee_currency", meta.extraSeatFeeCurrency)
             .apply {
-                if (meta.expiresAtMillis != null) {
+                if (!meta.isOwnerOwned && meta.expiresAtMillis != null) {
                     put("trial_ends_at", millisToIsoUtc(meta.expiresAtMillis))
                     put("expires_at", millisToIsoUtc(meta.expiresAtMillis))
                 }
@@ -418,10 +486,10 @@ internal object ClinicProvisioningApi {
 
         val richPayload = JSONObject()
             .put("clinic_id", meta.clinicId)
-            .put("status", statusValue)
+            .put("status", if (meta.isOwnerOwned) "ACTIVE" else meta.serverStatus)
             .put("plan_type", meta.planMode.name)
             .apply {
-                if (meta.expiresAtMillis != null) {
+                if (!meta.isOwnerOwned && meta.expiresAtMillis != null) {
                     put("trial_ends_at", millisToIsoUtc(meta.expiresAtMillis))
                     put("expires_at", millisToIsoUtc(meta.expiresAtMillis))
                 }
@@ -439,7 +507,7 @@ internal object ClinicProvisioningApi {
             // Gracefully fall back to the core schema columns (clinic_id, status).
             val minimalPayload = JSONObject()
                 .put("clinic_id", meta.clinicId)
-                .put("status", statusValue)
+                .put("status", if (meta.isOwnerOwned) "ACTIVE" else meta.serverStatus)
             runCatching {
                 execute(
                     path = "/rest/v1/clinic_subscriptions?on_conflict=clinic_id",
@@ -462,6 +530,7 @@ internal object ClinicProvisioningApi {
         managerSpecialty: String,
         planMode: ClinicPlanMode,
         customDays: Int?,
+        category: ClinicCategory = ClinicCategory.CUSTOMER,
         includedDentistSeats: Int = DEFAULT_INCLUDED_DENTIST_SEATS,
         extraDentistSeats: Int = 0,
         extraSeatFeeAmount: String = "",
@@ -484,16 +553,20 @@ internal object ClinicProvisioningApi {
         val clinicId = createdObj.optString("id")
         if (clinicId.isBlank()) throw IllegalStateException("Clinic ID was missing from server response.")
 
-        val meta = buildClinicAccessMetadata(
-            clinicId = clinicId,
-            planMode = planMode,
-            customDays = customDays,
-            createdBy = "OWNER",
-            includedDentistSeats = includedDentistSeats,
-            extraDentistSeats = extraDentistSeats,
-            extraSeatFeeAmount = extraSeatFeeAmount,
-            extraSeatFeeCurrency = extraSeatFeeCurrency
-        )
+        val meta = if (category == ClinicCategory.OWNER_OWNED) {
+            buildOwnerOwnedClinicMetadata(clinicId = clinicId)
+        } else {
+            buildClinicAccessMetadata(
+                clinicId = clinicId,
+                planMode = planMode,
+                customDays = customDays,
+                createdBy = "OWNER",
+                includedDentistSeats = includedDentistSeats,
+                extraDentistSeats = extraDentistSeats,
+                extraSeatFeeAmount = extraSeatFeeAmount,
+                extraSeatFeeCurrency = extraSeatFeeCurrency
+            )
+        }
         upsertSubscriptionRow(session.accessToken, meta)
         ClinicAccessStore.save(context, meta)
 
@@ -525,6 +598,7 @@ internal object ClinicProvisioningApi {
             subscriptionStatus = meta.serverStatus,
             expiresAtMillis = meta.expiresAtMillis,
             isUnlimited = meta.isUnlimited,
+            isOwnerClinic = meta.isOwnerOwned,
             includedDentistSeats = meta.includedDentistSeats,
             extraDentistSeats = meta.extraDentistSeats,
             extraSeatFeeAmount = meta.extraSeatFeeAmount,
@@ -546,21 +620,26 @@ internal object ClinicProvisioningApi {
         clinicId: String,
         planMode: ClinicPlanMode,
         customDays: Int?,
+        category: ClinicCategory = ClinicCategory.CUSTOMER,
         includedDentistSeats: Int = DEFAULT_INCLUDED_DENTIST_SEATS,
         extraDentistSeats: Int = 0,
         extraSeatFeeAmount: String = "",
         extraSeatFeeCurrency: String = "USD"
     ): ClinicAccessMetadata {
-        val meta = buildClinicAccessMetadata(
-            clinicId = clinicId,
-            planMode = planMode,
-            customDays = customDays,
-            createdBy = "OWNER",
-            includedDentistSeats = includedDentistSeats,
-            extraDentistSeats = extraDentistSeats,
-            extraSeatFeeAmount = extraSeatFeeAmount,
-            extraSeatFeeCurrency = extraSeatFeeCurrency
-        )
+        val meta = if (category == ClinicCategory.OWNER_OWNED) {
+            buildOwnerOwnedClinicMetadata(clinicId = clinicId)
+        } else {
+            buildClinicAccessMetadata(
+                clinicId = clinicId,
+                planMode = planMode,
+                customDays = customDays,
+                createdBy = "OWNER",
+                includedDentistSeats = includedDentistSeats,
+                extraDentistSeats = extraDentistSeats,
+                extraSeatFeeAmount = extraSeatFeeAmount,
+                extraSeatFeeCurrency = extraSeatFeeCurrency
+            )
+        }
         upsertSubscriptionRow(session.accessToken, meta)
         ClinicAccessStore.save(context, meta)
         return meta
@@ -572,6 +651,9 @@ internal object ClinicProvisioningApi {
         clinicId: String
     ): ClinicAccessMetadata {
         val existing = ClinicAccessStore.load(context, clinicId)
+        require(existing?.isOwnerOwned != true) {
+            "Owner clinics have permanent access and cannot be expired."
+        }
         val meta = (existing ?: buildClinicAccessMetadata(clinicId, ClinicPlanMode.TRIAL_14_DAYS)).copy(
             serverStatus = "READ_ONLY",
             expiresAtMillis = System.currentTimeMillis() - 1000L
@@ -723,6 +805,20 @@ internal object ClinicProvisioningApi {
         }
         val status = serverRow.optString("status", cached?.serverStatus ?: "TRIALING")
         val planRaw = serverRow.optString("plan_type", "")
+        val categoryRaw = serverRow.optString("clinic_category", "")
+        val clinicName = session.clinics.firstOrNull { it.id == clinicId }?.name.orEmpty()
+        val category = resolveClinicCategory(
+            serverCategory = categoryRaw,
+            serverStatus = status,
+            cachedCategory = cached?.category,
+            clinicName = clinicName
+        )
+        if (category == ClinicCategory.OWNER_OWNED) {
+            return buildOwnerOwnedClinicMetadata(
+                clinicId = clinicId,
+                nowMillis = cached?.startedAtMillis ?: System.currentTimeMillis()
+            ).also { ClinicAccessStore.save(context, it) }
+        }
         val parsedExpiry = parseIsoToMillis(serverRow.optString("expires_at"))
             ?: parseIsoToMillis(serverRow.optString("trial_ends_at"))
             ?: cached?.expiresAtMillis
@@ -733,13 +829,29 @@ internal object ClinicProvisioningApi {
             cached != null -> cached.planMode
             else -> ClinicPlanMode.TRIAL_14_DAYS
         }
+        val includedSeats = serverRow.optInt("included_dentist_seats", 0)
+            .takeIf { it > 0 } ?: cached?.includedDentistSeats ?: DEFAULT_INCLUDED_DENTIST_SEATS
+        val extraSeats = if (serverRow.has("extra_dentist_seats") && !serverRow.isNull("extra_dentist_seats")) {
+            serverRow.optInt("extra_dentist_seats", 0).coerceAtLeast(0)
+        } else {
+            cached?.extraDentistSeats ?: 0
+        }
+        val feeAmount = serverRow.optString("extra_seat_fee_amount", "")
+            .ifBlank { cached?.extraSeatFeeAmount.orEmpty() }
+        val feeCurrency = serverRow.optString("extra_seat_fee_currency", "")
+            .ifBlank { cached?.extraSeatFeeCurrency ?: "USD" }
         return ClinicAccessMetadata(
             clinicId = clinicId,
+            category = category,
             planMode = mode,
             startedAtMillis = cached?.startedAtMillis ?: System.currentTimeMillis(),
             expiresAtMillis = if (mode == ClinicPlanMode.UNLIMITED) null else parsedExpiry,
             serverStatus = status,
-            createdBy = cached?.createdBy ?: "OWNER"
+            createdBy = cached?.createdBy ?: "OWNER",
+            includedDentistSeats = includedSeats,
+            extraDentistSeats = extraSeats,
+            extraSeatFeeAmount = feeAmount,
+            extraSeatFeeCurrency = feeCurrency
         ).also { ClinicAccessStore.save(context, it) }
     }
 }

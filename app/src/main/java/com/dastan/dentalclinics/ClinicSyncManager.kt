@@ -35,17 +35,26 @@ internal data class SyncUiState(
  */
 internal class ClinicSyncManager(
     context: Context,
-    private val dao: ClinicDao,
+    initialDao: ClinicDao,
     private val scope: CoroutineScope
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
     private val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
+    @Volatile
+    private var dao: ClinicDao = initialDao
+
+    @Volatile
+    private var activeClinicKey: String = sanitizeClinicStorageKey(ActiveCloudSession.current?.activeClinic?.id)
+
+    private fun pendingKey(clinicKey: String = activeClinicKey): String =
+        "${KEY_PENDING_CHANGES}_$clinicKey"
+
     private val _state = MutableStateFlow(
         SyncUiState(
             isOnline = checkOnline(),
-            pendingChanges = prefs.getInt(KEY_PENDING_CHANGES, 0),
+            pendingChanges = prefs.getInt(pendingKey(), 0),
             lastSyncAt = ActiveCloudSession.current?.activeClinic?.id?.let {
                 DentalClinicsCloudSync.getLastSyncStamp(appContext, it)
             }
@@ -99,12 +108,19 @@ internal class ClinicSyncManager(
         }.getOrDefault(true)
     }
 
-    fun refreshClinicContext(clinicId: String?) {
+    fun refreshClinicContext(clinicId: String?, activeDao: ClinicDao? = null) {
+        val nextKey = sanitizeClinicStorageKey(clinicId)
+        activeClinicKey = nextKey
+        if (activeDao != null) {
+            dao = activeDao
+        }
+        val pending = prefs.getInt(pendingKey(nextKey), 0)
         val stamp = clinicId?.let { DentalClinicsCloudSync.getLastSyncStamp(appContext, it) }
         _state.value = _state.value.copy(
+            pendingChanges = pending,
             lastSyncAt = stamp,
-            status = if (_state.value.pendingChanges > 0 && !_state.value.isOnline) {
-                SyncStatus.PendingOffline(_state.value.pendingChanges)
+            status = if (pending > 0 && !_state.value.isOnline) {
+                SyncStatus.PendingOffline(pending)
             } else {
                 SyncStatus.Idle
             }
@@ -113,7 +129,7 @@ internal class ClinicSyncManager(
 
     fun markLocalChange() {
         val nextCount = (_state.value.pendingChanges + 1).coerceAtMost(9999)
-        prefs.edit().putInt(KEY_PENDING_CHANGES, nextCount).apply()
+        prefs.edit().putInt(pendingKey(), nextCount).apply()
         val online = checkOnline()
         _state.value = _state.value.copy(
             isOnline = online,
@@ -159,7 +175,7 @@ internal class ClinicSyncManager(
                 }
             }
             result.onSuccess { r ->
-                prefs.edit().putInt(KEY_PENDING_CHANGES, 0).apply()
+                prefs.edit().putInt(pendingKey(sanitizeClinicStorageKey(clinic.id)), 0).apply()
                 val stamp = DentalClinicsCloudSync.getLastSyncStamp(appContext, clinic.id).orEmpty()
                 val summary = "${lStr("Synced")} · ${lStr("Patients")} ↑${r.patientsSent} ↓${r.patientsAdded} (${r.patientsUpdated}) · ${lStr("Visits")} ↑${r.appointmentsSent} ↓${r.appointmentsAdded} · ${lStr("Invoices")} ↑${r.invoicesSent} ↓${r.invoicesAdded}"
                 _state.value = _state.value.copy(

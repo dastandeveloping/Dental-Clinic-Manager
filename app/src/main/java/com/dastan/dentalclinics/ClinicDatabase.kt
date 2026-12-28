@@ -150,7 +150,10 @@ data class PatientAttachment(
     val displayName: String,
     val uri: String,
     val mimeType: String,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'PHOTO'") val category: String = "PHOTO",
+    @ColumnInfo(defaultValue = "''") val note: String = "",
+    @ColumnInfo(defaultValue = "''") val capturedDate: String = ""
 )
 
 @Entity(tableName = "odontogram_entries")
@@ -293,6 +296,9 @@ interface ClinicDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addAttachment(item: PatientAttachment)
 
+    @androidx.room.Update
+    suspend fun updateAttachment(item: PatientAttachment)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveOdontogramEntry(item: OdontogramEntry)
 
@@ -376,11 +382,14 @@ interface ClinicDao {
 
     @Query("SELECT * FROM daily_exchange_rates ORDER BY date")
     suspend fun allDailyExchangeRatesList(): List<DailyExchangeRate>
+
+    @Query("SELECT * FROM patient_attachments ORDER BY addedAt DESC")
+    suspend fun allAttachmentsList(): List<PatientAttachment>
 }
 
 @Database(
     entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -683,20 +692,116 @@ abstract class ClinicDatabase : RoomDatabase() {
             }
         }
 
-        @Volatile private var INSTANCE: ClinicDatabase? = null
-
-        fun get(context: Context): ClinicDatabase =
-            INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    ClinicDatabase::class.java,
-                    "dental_clinics.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).addCallback(object : RoomDatabase.Callback() {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        super.onCreate(db)
-                        installPatientActivityTriggers(db)
-                    }
-                }).build().also { INSTANCE = it }
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE patient_attachments ADD COLUMN category TEXT NOT NULL DEFAULT 'PHOTO'")
+                db.execSQL("ALTER TABLE patient_attachments ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE patient_attachments ADD COLUMN capturedDate TEXT NOT NULL DEFAULT ''")
+                // Auto-classify existing attachments safely based on mimeType / filename.
+                db.execSQL(
+                    """
+                    UPDATE patient_attachments
+                    SET category = CASE
+                        WHEN LOWER(displayName) LIKE '%xray%'
+                          OR LOWER(displayName) LIKE '%x-ray%'
+                          OR LOWER(displayName) LIKE '%x_ray%'
+                          OR LOWER(displayName) LIKE '%opg%'
+                          OR LOWER(displayName) LIKE '%panoram%'
+                          OR LOWER(displayName) LIKE '%cbct%'
+                          OR LOWER(displayName) LIKE '%periapical%'
+                          OR LOWER(displayName) LIKE '%bitewing%'
+                          OR LOWER(displayName) LIKE '%ceph%' THEN 'XRAY'
+                        WHEN LOWER(mimeType) LIKE 'image/%' THEN 'PHOTO'
+                        ELSE 'DOCUMENT'
+                    END
+                    """.trimIndent()
+                )
             }
+        }
+
+        private val INSTANCES: MutableMap<String, ClinicDatabase> = mutableMapOf()
+        private const val LEGACY_DB_NAME = "dental_clinics.db"
+        private const val DB_PREFS_NAME = "clinic_database_registry"
+        private const val KEY_LEGACY_MIGRATED_TO = "legacy_db_migrated_to_clinic"
+
+        fun databaseNameForClinic(clinicId: String?): String {
+            val key = sanitizeClinicStorageKey(clinicId)
+            return if (key == "default") LEGACY_DB_NAME else "dental_clinics_$key.db"
+        }
+
+        private fun migrateLegacyDbIfNeeded(appContext: Context, clinicKey: String, targetDbName: String) {
+            if (clinicKey == "default") return
+            val prefs = appContext.getSharedPreferences(DB_PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.getString(KEY_LEGACY_MIGRATED_TO, null).isNullOrBlank()) return
+
+            val legacyFile = appContext.getDatabasePath(LEGACY_DB_NAME)
+            val targetFile = appContext.getDatabasePath(targetDbName)
+            if (!legacyFile.exists() || targetFile.exists()) {
+                if (targetFile.exists()) {
+                    prefs.edit().putString(KEY_LEGACY_MIGRATED_TO, clinicKey).apply()
+                }
+                return
+            }
+
+            // Close any open handle to the legacy default DB so WAL/SHM flush before copying.
+            INSTANCES.remove("default")?.let { db ->
+                runCatching { db.close() }
+            }
+
+            runCatching {
+                targetFile.parentFile?.mkdirs()
+                legacyFile.copyTo(targetFile, overwrite = false)
+                listOf("-wal", "-shm").forEach { suffix ->
+                    val extraSrc = java.io.File(legacyFile.path + suffix)
+                    val extraDst = java.io.File(targetFile.path + suffix)
+                    if (extraSrc.exists() && !extraDst.exists()) {
+                        extraSrc.copyTo(extraDst, overwrite = false)
+                    }
+                }
+                prefs.edit().putString(KEY_LEGACY_MIGRATED_TO, clinicKey).apply()
+            }
+        }
+
+        fun get(context: Context, clinicId: String? = null): ClinicDatabase {
+            val key = sanitizeClinicStorageKey(clinicId)
+            return synchronized(this) {
+                INSTANCES[key]?.takeIf { it.isOpen } ?: run {
+                    val appContext = context.applicationContext
+                    val dbName = databaseNameForClinic(clinicId)
+                    migrateLegacyDbIfNeeded(appContext, key, dbName)
+                    Room.databaseBuilder(
+                        appContext,
+                        ClinicDatabase::class.java,
+                        dbName
+                    ).addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                        MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                        MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+                        MIGRATION_13_14
+                    ).addCallback(object : RoomDatabase.Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            super.onCreate(db)
+                            installPatientActivityTriggers(db)
+                        }
+                    }).build().also { INSTANCES[key] = it }
+                }
+            }
+        }
     }
 }
+
+/**
+ * Normalizes a clinic ID into a safe, deterministic filesystem & database key.
+ * Distinct clinic UUIDs stay strictly separated; blank/null falls back to "default".
+ */
+internal fun sanitizeClinicStorageKey(clinicId: String?): String {
+    val cleaned = clinicId
+        ?.trim()
+        ?.lowercase(java.util.Locale.US)
+        ?.replace(Regex("[^a-z0-9_-]"), "_")
+        ?.replace(Regex("_+"), "_")
+        ?.trim('_', '-')
+        .orEmpty()
+    return cleaned.take(40).ifBlank { "default" }
+}
+

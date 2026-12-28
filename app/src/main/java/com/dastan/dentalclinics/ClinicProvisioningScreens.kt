@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -87,6 +88,11 @@ internal fun ClinicAccessBadge(
     val access = clinic.effectiveAccess()
     val days = clinic.remainingDays()
     val (bg, fg, label) = when (access) {
+        EffectiveClinicAccess.OWNER_PERMANENT -> Triple(
+            ClinicTeal.copy(alpha = 0.16f),
+            ClinicTeal,
+            L("My Clinic · Permanent")
+        )
         EffectiveClinicAccess.UNLIMITED -> Triple(
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
@@ -126,6 +132,7 @@ internal fun ClinicAccessBadge(
         ) {
             Icon(
                 imageVector = when (access) {
+                    EffectiveClinicAccess.OWNER_PERMANENT -> Icons.Outlined.Verified
                     EffectiveClinicAccess.UNLIMITED -> Icons.Outlined.AllInclusive
                     EffectiveClinicAccess.EXPIRED_READ_ONLY,
                     EffectiveClinicAccess.SUSPENDED_READ_ONLY -> Icons.Outlined.WarningAmber
@@ -154,7 +161,9 @@ internal fun DentistSeatBadge(
     modifier: Modifier = Modifier
 ) {
     val total = clinic.maxDentistSeats
-    val text = if (activeCount != null) {
+    val text = if (clinic.isOwnerClinic) {
+        L("Unlimited dentists")
+    } else if (activeCount != null) {
         "$activeCount / $total ${L("dentist seats")}"
     } else if (clinic.extraDentistSeats > 0) {
         "$total ${L("dentist seats")} (+${clinic.extraDentistSeats})"
@@ -256,12 +265,9 @@ internal fun OwnerDashboardClinicsCard(
     onSwitchClinic: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val activeCount = clinics.count {
-        val acc = it.effectiveAccess()
-        acc == EffectiveClinicAccess.TRIALING || acc == EffectiveClinicAccess.ACTIVE
-    }
-    val unlimitedCount = clinics.count { it.effectiveAccess() == EffectiveClinicAccess.UNLIMITED }
-    val expiredCount = clinics.count { isAccessReadOnly(it.effectiveAccess()) }
+    val myClinicsCount = clinics.count { it.isOwnerClinic }
+    val customerClinics = clinics.filterNot { it.isOwnerClinic }
+    val expiredCount = customerClinics.count { isAccessReadOnly(it.effectiveAccess()) }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -302,13 +308,13 @@ internal fun OwnerDashboardClinicsCard(
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        L("Customer Clinics"),
+                        L("My Clinics & App Buyers"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        "${clinics.size} ${L("clinics")} · $activeCount ${L("active")} · $unlimitedCount ${L("unlimited")}" +
+                        "$myClinicsCount ${L("My Clinics (Permanent)")} · ${customerClinics.size} ${L("Customer Clinics (Buyers)")}" +
                             if (expiredCount > 0) " · $expiredCount ${L("expired")}" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -599,8 +605,122 @@ private fun PlanDurationSelector(
 }
 
 @Composable
+private fun ClinicCategorySelector(
+    selectedCategory: ClinicCategory,
+    onSelectCategory: (ClinicCategory) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            L("Clinic type"),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                ClinicCategory.OWNER_OWNED to L("My Clinic"),
+                ClinicCategory.CUSTOMER to L("Customer Clinic")
+            ).forEach { (cat, label) ->
+                val selected = selectedCategory == cat
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) {
+                        if (cat == ClinicCategory.OWNER_OWNED) ClinicTeal else MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectCategory(cat) }
+                        .testTag(if (cat == ClinicCategory.OWNER_OWNED) "category_owner_owned" else "category_customer")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (cat == ClinicCategory.OWNER_OWNED) Icons.Outlined.Verified else Icons.Outlined.Business,
+                            contentDescription = null,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        if (selectedCategory == ClinicCategory.OWNER_OWNED) {
+            Surface(
+                color = ClinicTeal.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Verified,
+                        contentDescription = null,
+                        tint = ClinicTeal,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        L("Your own clinic. Permanent free access, never expires, and includes unlimited dentists."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Business,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        L("For an external clinic that buys or tries the app. 1 clinic per buyer, 14-day trial by default, and extra dentists for an additional fee."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun OwnerCreateClinicDialog(
     session: SupabaseSession,
+    initialCategory: ClinicCategory = ClinicCategory.OWNER_OWNED,
     onDismiss: () -> Unit,
     onCreated: (CreatedClinicResult) -> Unit
 ) {
@@ -608,6 +728,7 @@ internal fun OwnerCreateClinicDialog(
     val scope = rememberCoroutineScope()
 
     var clinicName by remember { mutableStateOf("") }
+    var clinicCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var planMode by remember { mutableStateOf(ClinicPlanMode.TRIAL_14_DAYS) }
     var customDaysInput by remember { mutableStateOf("30") }
     var includedSeats by remember { mutableStateOf(DEFAULT_INCLUDED_DENTIST_SEATS) }
@@ -621,7 +742,8 @@ internal fun OwnerCreateClinicDialog(
     var busy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val customDaysValid = planMode != ClinicPlanMode.CUSTOM_DAYS ||
+    val customDaysValid = clinicCategory == ClinicCategory.OWNER_OWNED ||
+        planMode != ClinicPlanMode.CUSTOM_DAYS ||
         ((customDaysInput.toIntOrNull() ?: 0) in 1..3650)
 
     AlertDialog(
@@ -642,9 +764,13 @@ internal fun OwnerCreateClinicDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    L("Create a customer clinic with a 14-day trial by default, or configure a special clinic plan."),
+                    L("Choose My Clinic for your own permanent free clinic, or Customer Clinic for a clinic buying or trying the app."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ClinicCategorySelector(
+                    selectedCategory = clinicCategory,
+                    onSelectCategory = { clinicCategory = it; errorMessage = null }
                 )
                 OutlinedTextField(
                     value = clinicName,
@@ -657,24 +783,26 @@ internal fun OwnerCreateClinicDialog(
                         .testTag("owner_clinic_name_input")
                 )
 
-                PlanDurationSelector(
-                    selectedMode = planMode,
-                    customDaysInput = customDaysInput,
-                    onSelectMode = { planMode = it; errorMessage = null },
-                    onCustomDaysChange = { customDaysInput = it; errorMessage = null }
-                )
+                if (clinicCategory == ClinicCategory.CUSTOMER) {
+                    PlanDurationSelector(
+                        selectedMode = planMode,
+                        customDaysInput = customDaysInput,
+                        onSelectMode = { planMode = it; errorMessage = null },
+                        onCustomDaysChange = { customDaysInput = it; errorMessage = null }
+                    )
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                DentistSeatsConfigSection(
-                    includedSeats = includedSeats,
-                    extraSeats = extraSeats,
-                    feeAmount = feeAmount,
-                    feeCurrency = feeCurrency,
-                    onIncludedSeatsChange = { includedSeats = it },
-                    onExtraSeatsChange = { extraSeats = it },
-                    onFeeAmountChange = { feeAmount = it },
-                    onFeeCurrencyChange = { feeCurrency = it }
-                )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    DentistSeatsConfigSection(
+                        includedSeats = includedSeats,
+                        extraSeats = extraSeats,
+                        feeAmount = feeAmount,
+                        feeCurrency = feeCurrency,
+                        onIncludedSeatsChange = { includedSeats = it },
+                        onExtraSeatsChange = { extraSeats = it },
+                        onFeeAmountChange = { feeAmount = it },
+                        onFeeCurrencyChange = { feeCurrency = it }
+                    )
+                }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                 Text(
@@ -715,27 +843,29 @@ internal fun OwnerCreateClinicDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (clinicCategory == ClinicCategory.CUSTOMER) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            Icons.Outlined.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            L("Expired clinics always retain all patient and clinic data in read-only mode."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                L("Expired customer clinics always retain all patient and clinic data in read-only mode."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -789,6 +919,7 @@ internal fun OwnerCreateClinicDialog(
                                     managerSpecialty = managerSpecialty,
                                     planMode = planMode,
                                     customDays = parsedDays,
+                                    category = clinicCategory,
                                     includedDentistSeats = includedSeats,
                                     extraDentistSeats = extraSeats,
                                     extraSeatFeeAmount = feeAmount,
@@ -835,6 +966,9 @@ internal fun OwnerEditClinicAccessDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var clinicCategory by remember(clinic.id) {
+        mutableStateOf(if (clinic.isOwnerClinic) ClinicCategory.OWNER_OWNED else ClinicCategory.CUSTOMER)
+    }
     var planMode by remember(clinic.id) {
         mutableStateOf(
             when {
@@ -854,7 +988,8 @@ internal fun OwnerEditClinicAccessDialog(
     var busy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val customDaysValid = planMode != ClinicPlanMode.CUSTOM_DAYS ||
+    val customDaysValid = clinicCategory == ClinicCategory.OWNER_OWNED ||
+        planMode != ClinicPlanMode.CUSTOM_DAYS ||
         ((customDaysInput.toIntOrNull() ?: 0) in 1..3650)
 
     AlertDialog(
@@ -873,7 +1008,7 @@ internal fun OwnerEditClinicAccessDialog(
                 ) {
                     ClinicAccessBadge(clinic)
                     val expiry = formatExpiryDate(clinic.expiresAtMillis)
-                    if (!clinic.isUnlimited && expiry.isNotBlank()) {
+                    if (!clinic.isOwnerClinic && !clinic.isUnlimited && expiry.isNotBlank()) {
                         Text(
                             expiry,
                             style = MaterialTheme.typography.bodySmall,
@@ -882,70 +1017,78 @@ internal fun OwnerEditClinicAccessDialog(
                     }
                 }
 
-                PlanDurationSelector(
-                    selectedMode = planMode,
-                    customDaysInput = customDaysInput,
-                    onSelectMode = { planMode = it; errorMessage = null },
-                    onCustomDaysChange = { customDaysInput = it; errorMessage = null }
+                ClinicCategorySelector(
+                    selectedCategory = clinicCategory,
+                    onSelectCategory = { clinicCategory = it; errorMessage = null }
                 )
 
-                HorizontalDivider()
-                DentistSeatsConfigSection(
-                    includedSeats = includedSeats,
-                    extraSeats = extraSeats,
-                    feeAmount = feeAmount,
-                    feeCurrency = feeCurrency,
-                    onIncludedSeatsChange = { includedSeats = it },
-                    onExtraSeatsChange = { extraSeats = it },
-                    onFeeAmountChange = { feeAmount = it },
-                    onFeeCurrencyChange = { feeCurrency = it }
-                )
+                if (clinicCategory == ClinicCategory.CUSTOMER) {
+                    PlanDurationSelector(
+                        selectedMode = planMode,
+                        customDaysInput = customDaysInput,
+                        onSelectMode = { planMode = it; errorMessage = null },
+                        onCustomDaysChange = { customDaysInput = it; errorMessage = null }
+                    )
 
-                HorizontalDivider()
+                    HorizontalDivider()
+                    DentistSeatsConfigSection(
+                        includedSeats = includedSeats,
+                        extraSeats = extraSeats,
+                        feeAmount = feeAmount,
+                        feeCurrency = feeCurrency,
+                        onIncludedSeatsChange = { includedSeats = it },
+                        onExtraSeatsChange = { extraSeats = it },
+                        onFeeAmountChange = { feeAmount = it },
+                        onFeeCurrencyChange = { feeCurrency = it }
+                    )
 
-                OutlinedButton(
-                    onClick = {
-                        busy = true
-                        errorMessage = null
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    ClinicProvisioningApi.markClinicExpiredRetainingData(context, session, clinic.id)
+                    HorizontalDivider()
+
+                    OutlinedButton(
+                        onClick = {
+                            busy = true
+                            errorMessage = null
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        ClinicProvisioningApi.markClinicExpiredRetainingData(context, session, clinic.id)
+                                    }
+                                }
+                                busy = false
+                                res.onSuccess { meta ->
+                                    val updated = clinic.copy(
+                                        subscriptionStatus = meta.serverStatus,
+                                        expiresAtMillis = meta.expiresAtMillis,
+                                        isUnlimited = false,
+                                        isOwnerClinic = false
+                                    )
+                                    ClinicAccessStore.saveLocalClinicList(context, updated)
+                                    upsertClinicInActiveSession(context, updated, selectIt = false)
+                                    onUpdated(updated)
+                                }.onFailure { err ->
+                                    errorMessage = err.localizedMessage ?: lStr("Could not update clinic access.")
                                 }
                             }
-                            busy = false
-                            res.onSuccess { meta ->
-                                val updated = clinic.copy(
-                                    subscriptionStatus = meta.serverStatus,
-                                    expiresAtMillis = meta.expiresAtMillis,
-                                    isUnlimited = false
-                                )
-                                ClinicAccessStore.saveLocalClinicList(context, updated)
-                                upsertClinicInActiveSession(context, updated, selectIt = false)
-                                onUpdated(updated)
-                            }.onFailure { err ->
-                                errorMessage = err.localizedMessage ?: lStr("Could not update clinic access.")
-                            }
-                        }
-                    },
-                    enabled = !busy,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(
-                        Icons.Outlined.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        L("Mark expired (retain data)"),
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                        },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            L("Mark expired (retain data)"),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 errorMessage?.let { msg ->
@@ -970,6 +1113,7 @@ internal fun OwnerEditClinicAccessDialog(
                                     clinicId = clinic.id,
                                     planMode = planMode,
                                     customDays = parsedDays,
+                                    category = clinicCategory,
                                     includedDentistSeats = includedSeats,
                                     extraDentistSeats = extraSeats,
                                     extraSeatFeeAmount = feeAmount,
@@ -983,6 +1127,7 @@ internal fun OwnerEditClinicAccessDialog(
                                 subscriptionStatus = meta.serverStatus,
                                 expiresAtMillis = meta.expiresAtMillis,
                                 isUnlimited = meta.isUnlimited,
+                                isOwnerClinic = meta.isOwnerOwned,
                                 includedDentistSeats = meta.includedDentistSeats,
                                 extraDentistSeats = meta.extraDentistSeats,
                                 extraSeatFeeAmount = meta.extraSeatFeeAmount,

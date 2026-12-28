@@ -73,7 +73,10 @@ import java.util.Locale
 
 @Composable
 internal fun ClinicBackupScreen(
+    clinicId: String?,
     clinicName: String,
+    dao: ClinicDao,
+    totalMediaCount: Int,
     patientsCount: Int,
     appointmentsCount: Int,
     invoicesCount: Int,
@@ -88,6 +91,7 @@ internal fun ClinicBackupScreen(
     onPickRestoreFile: () -> Unit,
     onConfirmRestore: (ClinicBackupPreview) -> Unit,
     onDismissRestore: () -> Unit,
+    onDriveDataChanged: () -> Unit,
     onOpenMediaExport: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -176,7 +180,16 @@ internal fun ClinicBackupScreen(
             }
         }
 
-        // Export / Restore Card
+        // WhatsApp-style per-clinic Google Drive Backup (separate Gmail & folder per clinic)
+        GoogleDriveClinicBackupCard(
+            clinicId = clinicId,
+            clinicName = clinicName,
+            dao = dao,
+            totalMediaCount = totalMediaCount,
+            onDataChanged = onDriveDataChanged
+        )
+
+        // Manual File Export / Restore Card (Fallback)
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(20.dp),
@@ -190,7 +203,7 @@ internal fun ClinicBackupScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    L("Google Drive & Device Backup"),
+                    L("Manual File Backup (.json)"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -701,7 +714,7 @@ private fun BackupMiniStat(label: String, value: String, modifier: Modifier = Mo
 }
 
 @Composable
-private fun InfoPillRow(icon: ImageVector, text: String, tint: Color) {
+internal fun InfoPillRow(icon: ImageVector, text: String, tint: Color) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)

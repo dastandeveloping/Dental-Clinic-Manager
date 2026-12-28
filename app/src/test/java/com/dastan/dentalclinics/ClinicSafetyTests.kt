@@ -285,4 +285,154 @@ class ClinicSafetyTests {
         assertEquals("25", meta.extraSeatFeeAmount)
         assertEquals("USD", meta.extraSeatFeeCurrency)
     }
+
+    @Test
+    fun ownerOwnedClinics_havePermanentFreeAccessAndUnlimitedDentists() {
+        val now = 1_700_000_000_000L
+        val ownerClinic = buildOwnerOwnedClinicMetadata("c_mine", nowMillis = now)
+
+        assertEquals(ClinicCategory.OWNER_OWNED, ownerClinic.category)
+        assertEquals("OWNER_PERMANENT", ownerClinic.serverStatus)
+        assertNull(ownerClinic.expiresAtMillis)
+        assertEquals(true, ownerClinic.isOwnerOwned)
+        assertEquals(true, ownerClinic.isUnlimited)
+
+        // Never expires or becomes read-only, even far in the future
+        val farFuture = now + 10_000L * DAY_IN_MILLIS
+        val access = computeEffectiveAccess(ownerClinic, farFuture)
+        assertEquals(EffectiveClinicAccess.OWNER_PERMANENT, access)
+        assertEquals(false, isAccessReadOnly(access))
+        assertNull(computeRemainingDays(ownerClinic, farFuture))
+
+        // Even if an old status like EXPIRED/SUSPENDED was passed, OWNER_OWNED stays OWNER_PERMANENT
+        val overridden = ownerClinic.copy(serverStatus = "EXPIRED", expiresAtMillis = now - DAY_IN_MILLIS)
+        assertEquals(EffectiveClinicAccess.OWNER_PERMANENT, computeEffectiveAccess(overridden, farFuture))
+        assertEquals(false, isAccessReadOnly(computeEffectiveAccess(overridden, farFuture)))
+        assertNull(computeRemainingDays(overridden, farFuture))
+
+        // Owner-owned clinic allows unlimited dentist seats regardless of quota or non-owner flag
+        assertEquals(
+            true,
+            canAddDentistSeat(
+                activeMemberCount = 50,
+                maxDentistSeats = 1,
+                isOwner = false,
+                isOwnerClinic = true
+            )
+        )
+    }
+
+    @Test
+    fun resolveClinicCategory_prefersServerAndFallsBackToLocalCache() {
+        // Explicit server values always win
+        assertEquals(
+            ClinicCategory.OWNER_OWNED,
+            resolveClinicCategory("OWNER_OWNED", "ACTIVE", ClinicCategory.CUSTOMER)
+        )
+        assertEquals(
+            ClinicCategory.OWNER_OWNED,
+            resolveClinicCategory("", "OWNER_PERMANENT", ClinicCategory.CUSTOMER)
+        )
+        assertEquals(
+            ClinicCategory.CUSTOMER,
+            resolveClinicCategory("CUSTOMER", "ACTIVE", ClinicCategory.OWNER_OWNED)
+        )
+
+        // When optional server column is missing, keep locally saved OWNER_OWNED classification
+        assertEquals(
+            ClinicCategory.OWNER_OWNED,
+            resolveClinicCategory("", "ACTIVE", ClinicCategory.OWNER_OWNED)
+        )
+        assertEquals(
+            ClinicCategory.CUSTOMER,
+            resolveClinicCategory("", "TRIALING", ClinicCategory.CUSTOMER)
+        )
+        assertEquals(
+            ClinicCategory.CUSTOMER,
+            resolveClinicCategory("", "TRIALING", null)
+        )
+
+        // Known owner clinics (Dr Dastan Ali & Q Clinic) are always recognized as OWNER_OWNED
+        // unless the server explicitly overrides clinic_category to CUSTOMER.
+        assertEquals(true, isKnownOwnerClinicName("Dr Dastan Ali"))
+        assertEquals(true, isKnownOwnerClinicName("Dr. Dastan Ali"))
+        assertEquals(true, isKnownOwnerClinicName("  q   clinic  "))
+        assertEquals(false, isKnownOwnerClinicName("Q Clinic Baghdad"))
+        assertEquals(false, isKnownOwnerClinicName("Smile Dental"))
+
+        assertEquals(
+            ClinicCategory.OWNER_OWNED,
+            resolveClinicCategory("", "TRIALING", null, clinicName = "Dr Dastan Ali")
+        )
+        assertEquals(
+            ClinicCategory.OWNER_OWNED,
+            resolveClinicCategory("", "ACTIVE", ClinicCategory.CUSTOMER, clinicName = "Q Clinic")
+        )
+        assertEquals(
+            ClinicCategory.CUSTOMER,
+            resolveClinicCategory("CUSTOMER", "ACTIVE", null, clinicName = "Q Clinic")
+        )
+    }
+
+    @Test
+    fun patientMediaHelpers_categorizeXraysPhotosAndDocuments() {
+        assertEquals(AttachmentCategory.XRAY, guessAttachmentCategory("opg_panoramic.jpg", "image/jpeg"))
+        assertEquals(AttachmentCategory.XRAY, guessAttachmentCategory("PA_tooth16_xray.png", "image/png"))
+        assertEquals(AttachmentCategory.XRAY, guessAttachmentCategory("bitewing_left.pdf", "application/pdf"))
+        assertEquals(AttachmentCategory.PHOTO, guessAttachmentCategory("before_whitening.jpg", "image/jpeg"))
+        assertEquals(AttachmentCategory.PHOTO, guessAttachmentCategory("upper_arch.webp", "application/octet-stream"))
+        assertEquals(AttachmentCategory.DOCUMENT, guessAttachmentCategory("consent_form.pdf", "application/pdf"))
+
+        assertEquals(AttachmentCategory.XRAY, AttachmentCategory.fromStorage("x-ray"))
+        assertEquals(AttachmentCategory.DOCUMENT, AttachmentCategory.fromStorage("pdf"))
+        assertEquals(AttachmentCategory.PHOTO, AttachmentCategory.fromStorage("unknown"))
+
+        val imgItem = PatientAttachment(
+            patientCode = "A001",
+            displayName = "scan.png",
+            uri = "content://example/1",
+            mimeType = "image/png",
+            capturedDate = "2026-12-27"
+        )
+        assertEquals(true, isImageAttachment(imgItem))
+        assertEquals("2026-12-27", attachmentDateLabel(imgItem))
+
+        val pdfItem = imgItem.copy(displayName = "report.pdf", mimeType = "application/pdf", capturedDate = "")
+        assertEquals(false, isImageAttachment(pdfItem))
+        assertEquals(true, attachmentDateLabel(pdfItem).matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
+    }
+
+    @Test
+    fun clinicStorageIsolation_andDriveHelpers_keepClinicsStrictlySeparate() {
+        // Storage keys & DB names isolate different clinics cleanly
+        val keyA = sanitizeClinicStorageKey("Clinic-AAA-1111")
+        val keyB = sanitizeClinicStorageKey("Clinic-BBB-2222")
+        assertEquals("clinic-aaa-1111", keyA)
+        assertEquals("clinic-bbb-2222", keyB)
+        assertEquals("default", sanitizeClinicStorageKey(null))
+        assertEquals("default", sanitizeClinicStorageKey("   "))
+        assertEquals("dental_clinics.db", ClinicDatabase.databaseNameForClinic(null))
+        assertEquals("dental_clinics_clinic-aaa-1111.db", ClinicDatabase.databaseNameForClinic("Clinic-AAA-1111"))
+        assertEquals("dental_clinics_clinic-bbb-2222.db", ClinicDatabase.databaseNameForClinic("Clinic-BBB-2222"))
+
+        // Drive folder names are strictly separate & safe across clinics
+        val folderDastan = driveFolderNameForClinic("Dr Dastan Ali", "11111111-aaaa-bbbb")
+        val folderQ = driveFolderNameForClinic("Q Clinic", "22222222-cccc-dddd")
+        assertEquals("Dr Dastan Ali [11111111]", folderDastan)
+        assertEquals("Q Clinic [22222222]", folderQ)
+        assertEquals(false, folderDastan == folderQ)
+        assertEquals("My Clinic [local]", driveFolderNameForClinic("My/Clinic: *?", null))
+
+        // Drive query literal escaping neutralizes quotes and backslashes
+        assertEquals("Dr\\'s \\\\ Clinic", escapeDriveQueryLiteral("Dr's \\ Clinic"))
+
+        // Backup schedule due checks
+        val now = 1_700_000_000_000L
+        assertEquals(false, isDriveBackupDue(DriveBackupSchedule.MANUAL, null, now))
+        assertEquals(true, isDriveBackupDue(DriveBackupSchedule.DAILY, null, now))
+        assertEquals(false, isDriveBackupDue(DriveBackupSchedule.DAILY, now - (12L * 3600_000L), now))
+        assertEquals(true, isDriveBackupDue(DriveBackupSchedule.DAILY, now - (24L * 3600_000L), now))
+        assertEquals(false, isDriveBackupDue(DriveBackupSchedule.WEEKLY, now - (3L * 24L * 3600_000L), now))
+        assertEquals(true, isDriveBackupDue(DriveBackupSchedule.WEEKLY, now - (7L * 24L * 3600_000L), now))
+    }
 }
