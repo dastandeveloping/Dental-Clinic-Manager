@@ -169,13 +169,19 @@ internal class ClinicSyncManager(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    DentalClinicsCloudSync.syncAllForClinic(
-                        context = appContext,
-                        session = session,
-                        clinicId = clinicId,
-                        dao = dao,
-                        uploadLocalChanges = pendingAtStart > 0
-                    )
+                    var syncSession = session
+                    if (syncSession.expiresAtSeconds <= System.currentTimeMillis() / 1000L + 120L) {
+                        syncSession = refreshDentalClinicsCloudSession(appContext, syncSession)
+                    }
+                    try {
+                        DentalClinicsCloudSync.syncAllForClinic(appContext, syncSession, clinicId, dao, pendingAtStart > 0)
+                    } catch (firstFailure: Exception) {
+                        val message = firstFailure.message.orEmpty()
+                        val expired = message.contains("HTTP 401", true) || message.contains("JWT expired", true) || message.contains("invalid JWT", true)
+                        if (!expired) throw firstFailure
+                        syncSession = refreshDentalClinicsCloudSession(appContext, syncSession)
+                        DentalClinicsCloudSync.syncAllForClinic(appContext, syncSession, clinicId, dao, pendingAtStart > 0)
+                    }
                 }
             }
 
