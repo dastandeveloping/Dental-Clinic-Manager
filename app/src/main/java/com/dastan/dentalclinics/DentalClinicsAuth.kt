@@ -294,6 +294,9 @@ private class EncryptedSessionStore(context: Context) {
     }
 }
 
+internal fun refreshDentalClinicsCloudSession(context: Context, session: SupabaseSession): SupabaseSession =
+    SupabaseMultiRoleAuth.refreshForCloudSync(context, session)
+
 private object SupabaseMultiRoleAuth {
     fun request(
         path: String,
@@ -545,6 +548,51 @@ private object SupabaseMultiRoleAuth {
 
     fun refreshAuthorizedAccess(base: SupabaseSession, deviceId: String, deviceLabel: String): SupabaseSession =
         loadAuthorizedAccess(base, deviceId, deviceLabel)
+
+    private val cloudRefreshLock = Any()
+
+    /**
+     * Refreshes and persists the Supabase session before cloud sync retries.
+     * Clinic membership and device binding are revalidated with the new JWT.
+     */
+    fun refreshForCloudSync(context: Context, base: SupabaseSession): SupabaseSession =
+        synchronized(cloudRefreshLock) {
+            val active = ActiveCloudSession.current
+            if (active != null && active.userId != base.userId) {
+                throw AuthDeniedException("The signed-in account changed. Please retry synchronization.")
+            }
+            val source = active?.takeIf { it.userId == base.userId } ?: base
+            try {
+                val refreshed = parseTokenResponse(
+                    JSONObject(
+                        request(
+                            "/auth/v1/token?grant_type=refresh_token",
+                            "POST",
+                            body = JSONObject().put("refresh_token", source.refreshToken)
+                        )
+                    ),
+                    fallbackUserId = source.userId,
+                    fallbackEmail = source.email
+                ).copy(
+                    isOwner = source.isOwner,
+                    activeClinicId = source.activeClinicId,
+                    clinics = source.clinics
+                )
+                val authorized = loadAuthorizedAccess(
+                    refreshed,
+                    ClinicDeviceIdentity.id(),
+                    ClinicDeviceIdentity.label()
+                )
+                EncryptedSessionStore(context.applicationContext).save(authorized)
+                ActiveCloudSession.current = authorized
+                authorized
+            } catch (denied: AuthDeniedException) {
+                throw IllegalStateException(
+                    "Your cloud session expired and could not be renewed. Please sign in again. Your local data is preserved.",
+                    denied
+                )
+            }
+        }
 
     fun signOutServerSide(accessToken: String?) {
         if (accessToken.isNullOrBlank()) return
