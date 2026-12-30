@@ -434,5 +434,13 @@ class ClinicSafetyTests {
         assertEquals(true, isDriveBackupDue(DriveBackupSchedule.DAILY, now - (24L * 3600_000L), now))
         assertEquals(false, isDriveBackupDue(DriveBackupSchedule.WEEKLY, now - (3L * 24L * 3600_000L), now))
         assertEquals(true, isDriveBackupDue(DriveBackupSchedule.WEEKLY, now - (7L * 24L * 3600_000L), now))
+
+        // Drive authorization error mapping surfaces exact codes & setup help
+        val devErr = formatDriveAuthError(Exception("DEVELOPER_ERROR"), 10)
+        assertEquals(10, devErr.code)
+        assertEquals(true, devErr.showSetupHelp)
+        assertEquals(true, shouldShowDriveSetupHelp(devErr.message))
+        val netErr = formatDriveAuthError(Exception("NETWORK_ERROR"), 7)
+        assertEquals(false, netErr.showSetupHelp)
     }
 }

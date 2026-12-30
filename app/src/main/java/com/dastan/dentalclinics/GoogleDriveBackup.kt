@@ -268,6 +268,109 @@ internal object ClinicDriveBackupStore {
     }
 }
 
+internal fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is android.content.ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+/**
+ * Computes the SHA-1 fingerprint of the currently installed APK signing certificate
+ * (debug, release, or Play-signed) so the app owner can register the exact SHA-1
+ * in Google Cloud Console without guessing or running command-line tools.
+ */
+internal fun getAppSigningSha1(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val sigBytes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        )
+        val signingInfo = info.signingInfo ?: return null
+        val certs = if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners
+        } else {
+            signingInfo.signingCertificateHistory
+        }
+        certs?.firstOrNull()?.toByteArray()
+    } else {
+        @Suppress("DEPRECATION")
+        val info = pm.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.GET_SIGNATURES
+        )
+        @Suppress("DEPRECATION")
+        info.signatures?.firstOrNull()?.toByteArray()
+    } ?: return null
+
+    MessageDigest.getInstance("SHA-1")
+        .digest(sigBytes)
+        .joinToString(":") { "%02X".format(it) }
+}.getOrNull()
+
+internal data class DriveAuthFailureInfo(
+    val message: String,
+    val code: Int? = null,
+    val showSetupHelp: Boolean = false
+)
+
+internal fun shouldShowDriveSetupHelp(message: String?): Boolean {
+    if (message.isNullOrBlank()) return false
+    val lower = message.lowercase(Locale.US)
+    return lower.contains("sha-1") ||
+        lower.contains("cloud console") ||
+        lower.contains("code 10") ||
+        lower.contains("code 12500") ||
+        lower.contains("code 0") ||
+        lower.contains("cancelled") ||
+        lower.contains("closed without granting") ||
+        lower.contains("not yet registered")
+}
+
+internal fun formatDriveAuthError(error: Throwable, statusCode: Int?): DriveAuthFailureInfo = when (statusCode) {
+    10 -> DriveAuthFailureInfo(
+        message = "Google Drive OAuth is not registered for this app signature (code 10). Add the package name and SHA-1 below to an Android OAuth Client in Google Cloud Console with Drive API enabled.",
+        code = 10,
+        showSetupHelp = true
+    )
+    7 -> DriveAuthFailureInfo(
+        message = "Network error while contacting Google Drive (code 7). Check your internet connection and try again.",
+        code = 7
+    )
+    8 -> DriveAuthFailureInfo(
+        message = "Google Play Services hit a temporary internal error (code 8). Try again in a moment.",
+        code = 8
+    )
+    16 -> DriveAuthFailureInfo(
+        message = "Google Drive authorization was cancelled (code 16). If the permission screen closed immediately, check the app SHA-1 and OAuth test users in Google Cloud Console.",
+        code = 16,
+        showSetupHelp = true
+    )
+    12500 -> DriveAuthFailureInfo(
+        message = "Google Drive sign-in failed (code 12500). Check that Google Drive API is enabled, the OAuth consent screen is configured, and this app's SHA-1 is registered in Google Cloud Console.",
+        code = 12500,
+        showSetupHelp = true
+    )
+    12501 -> DriveAuthFailureInfo(
+        message = "Google Drive authorization was cancelled (code 12501). If you did not cancel, verify this app's SHA-1 and OAuth consent screen test users in Google Cloud Console.",
+        code = 12501,
+        showSetupHelp = true
+    )
+    else -> {
+        val codeSuffix = if (statusCode != null) " (code $statusCode)" else ""
+        val detail = error.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: "Unable to connect Google Drive right now"
+        DriveAuthFailureInfo(
+            message = "$detail$codeSuffix",
+            code = statusCode,
+            showSetupHelp = statusCode != null
+        )
+    }
+}
+
 /**
  * In-app Google Play Services AuthorizationClient wrapper.
  * Lets each clinic manager authorize ANY Gmail account on their phone
@@ -292,12 +395,13 @@ internal object GoogleDriveAuthHelper {
 
     suspend fun authorize(context: Context, email: String): DriveAuthOutcome =
         suspendCancellableCoroutine { cont ->
+            val clientContext = context.findActivity() ?: context
             val requestBuilder = AuthorizationRequest.builder()
                 .setRequestedScopes(scopes)
             if (email.isNotBlank()) {
                 requestBuilder.setAccount(Account(email.trim(), "com.google"))
             }
-            Identity.getAuthorizationClient(context)
+            Identity.getAuthorizationClient(clientContext)
                 .authorize(requestBuilder.build())
                 .addOnSuccessListener { result ->
                     if (!cont.isActive) return@addOnSuccessListener
@@ -311,44 +415,79 @@ internal object GoogleDriveAuthHelper {
                 .addOnFailureListener { error ->
                     if (!cont.isActive) return@addOnFailureListener
                     val apiCode = (error as? ApiException)?.statusCode
-                    cont.resume(DriveAuthOutcome.Failed(formatAuthError(error, apiCode), apiCode))
+                    val info = formatAuthError(error, apiCode)
+                    cont.resume(DriveAuthOutcome.Failed(info.message, info.code))
                 }
         }
 
-    fun extractTokenFromIntent(context: Context, data: Intent?): Result<String> = runCatching {
-        requireNotNull(data) { "Google Drive authorization was cancelled." }
-        val result = Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
-        val token = result.accessToken
-        require(!token.isNullOrBlank()) { "Google Drive authorization did not return an access token." }
-        token
+    /**
+     * Always parses [data] with AuthorizationClient even when [resultCode] is RESULT_CANCELED,
+     * because Google Play Services frequently embeds the real ApiException status code
+     * (such as 10 DEVELOPER_ERROR or 12500 SIGN_IN_FAILED) inside the cancelled intent.
+     */
+    fun extractTokenFromIntent(
+        context: Context,
+        data: Intent?,
+        resultCode: Int
+    ): Result<String> {
+        val clientContext = context.findActivity() ?: context
+        if (data != null) {
+            try {
+                val result = Identity.getAuthorizationClient(clientContext)
+                    .getAuthorizationResultFromIntent(data)
+                val token = result.accessToken
+                if (!token.isNullOrBlank()) {
+                    return Result.success(token)
+                }
+                if (resultCode != Activity.RESULT_OK) {
+                    return Result.failure(
+                        IllegalStateException(
+                            "Google Drive authorization was cancelled before granting access."
+                        )
+                    )
+                }
+                return Result.failure(
+                    IllegalStateException("Google Drive authorization did not return an access token.")
+                )
+            } catch (e: ApiException) {
+                val info = formatAuthError(e, e.statusCode)
+                return Result.failure(IllegalStateException(info.message, e))
+            } catch (t: Throwable) {
+                return Result.failure(t)
+            }
+        }
+        return Result.failure(
+            IllegalStateException(
+                "Google Drive closed without granting access. If you did not cancel, verify this app's SHA-1 and package name in Google Cloud Console (code $resultCode)."
+            )
+        )
     }
 
     fun clearTokenBestEffort(context: Context, token: String) {
         if (token.isBlank()) return
+        val clientContext = context.findActivity() ?: context
         runCatching {
             val req = ClearTokenRequest.builder().setToken(token).build()
-            Identity.getAuthorizationClient(context).clearToken(req)
+            Identity.getAuthorizationClient(clientContext).clearToken(req)
         }
     }
 
     fun revokeBestEffort(context: Context, email: String) {
         if (email.isBlank()) return
+        val clientContext = context.findActivity() ?: context
         runCatching {
             val req = RevokeAccessRequest.builder()
                 .setAccount(Account(email.trim(), "com.google"))
                 .setScopes(scopes)
                 .build()
-            Identity.getAuthorizationClient(context).revokeAccess(req)
+            Identity.getAuthorizationClient(clientContext).revokeAccess(req)
         }
     }
 
-    private fun formatAuthError(error: Throwable, statusCode: Int?): String = when (statusCode) {
-        10 -> "Google Drive sign-in is not yet registered for this app signature. Add this APK's SHA-1 to an Android OAuth Client in Google Cloud Console (Drive API enabled)."
-        12500 -> "Google Play Services could not complete Drive sign-in. Update Google Play Services or try again."
-        12501 -> "Google Drive authorization was cancelled."
-        else -> error.localizedMessage?.takeIf { it.isNotBlank() }
-            ?: "Unable to connect Google Drive right now."
-    }
+    fun shouldShowSetupHelp(message: String?): Boolean = shouldShowDriveSetupHelp(message)
+
+    internal fun formatAuthError(error: Throwable, statusCode: Int?): DriveAuthFailureInfo =
+        formatDriveAuthError(error, statusCode)
 }
 
 private class DriveUnauthorizedException(message: String) : IllegalStateException(message)

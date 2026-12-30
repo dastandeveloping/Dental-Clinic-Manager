@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudOff
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -199,15 +201,11 @@ internal fun GoogleDriveClinicBackupCard(
     ) { activityResult ->
         val action = pendingAction ?: PendingDriveAction.CONNECT
         val emailHint = pendingEmail.ifBlank { settings.connectedEmail }
-        if (activityResult.resultCode != Activity.RESULT_OK) {
-            busy = false
-            progressText = null
-            pendingAction = null
-            statusMessage = lStr("Google Drive authorization was cancelled.")
-            statusIsError = true
-            return@rememberLauncherForActivityResult
-        }
-        val tokenRes = GoogleDriveAuthHelper.extractTokenFromIntent(context, activityResult.data)
+        val tokenRes = GoogleDriveAuthHelper.extractTokenFromIntent(
+            context = context,
+            data = activityResult.data,
+            resultCode = activityResult.resultCode
+        )
         tokenRes.onSuccess { token ->
             executeWithToken(action, emailHint, token)
         }.onFailure { err ->
@@ -441,27 +439,76 @@ internal fun GoogleDriveClinicBackupCard(
 
             // Result / Error banner
             statusMessage?.let { msg ->
+                val showSetupInfo = statusIsError && GoogleDriveAuthHelper.shouldShowSetupHelp(msg)
+                val sha1 = remember(showSetupInfo) { if (showSetupInfo) getAppSigningSha1(context) else null }
+                var sha1Copied by remember(msg) { mutableStateOf(false) }
+
                 Surface(
                     color = if (statusIsError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (statusIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
-                            contentDescription = null,
-                            tint = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (statusIsError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (statusIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (statusIsError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        if (showSetupInfo && !sha1.isNullOrBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        "${L("Package")}: ${context.packageName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "${L("App SHA-1")}: $sha1",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                                as? android.content.ClipboardManager
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("App SHA-1", sha1))
+                                            sha1Copied = true
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.End)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("drive_copy_sha1_button")
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (sha1Copied) L("Copied") else L("Copy SHA-1"))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

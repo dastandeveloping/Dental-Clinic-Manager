@@ -670,7 +670,11 @@ private val KURDISH_PHRASES: Map<String, String> = mapOf(
     "media files" to "فایلی میدیا",
     "new" to "نوێ",
     "skipped" to "تێپەڕێنران",
-    "will be disconnected. Files already saved in Google Drive will not be deleted." to "دەپچڕێنرێت. ئەو فایلانەی پێشتر لە گووگڵ درایڤ پاشەکەوت کراون ناسڕدرێنەوە."
+    "will be disconnected. Files already saved in Google Drive will not be deleted." to "دەپچڕێنرێت. ئەو فایلانەی پێشتر لە گووگڵ درایڤ پاشەکەوت کراون ناسڕدرێنەوە.",
+    "App SHA-1" to "کۆدی SHA-1ـی ئەپ",
+    "Copied" to "کۆپی کرا",
+    "Copy SHA-1" to "کۆپیکردنی SHA-1",
+    "Package" to "پاکێج"
 )
 
 private val ARABIC_PHRASES: Map<String, String> = mapOf(
@@ -1310,7 +1314,11 @@ private val ARABIC_PHRASES: Map<String, String> = mapOf(
     "media files" to "ملفات وسائط",
     "new" to "جديد",
     "skipped" to "تم تخطيها",
-    "will be disconnected. Files already saved in Google Drive will not be deleted." to "سيتم فصله. لن تُحذف الملفات المحفوظة مسبقًا في Google Drive."
+    "will be disconnected. Files already saved in Google Drive will not be deleted." to "سيتم فصله. لن تُحذف الملفات المحفوظة مسبقًا في Google Drive.",
+    "App SHA-1" to "بصمة SHA-1 للتطبيق",
+    "Copied" to "تم النسخ",
+    "Copy SHA-1" to "نسخ SHA-1",
+    "Package" to "الحزمة"
 )
 
 private val KURDISH_DATES = mapOf(
