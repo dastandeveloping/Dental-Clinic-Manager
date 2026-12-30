@@ -213,7 +213,7 @@ internal fun PatientGallery(patientCode: String, attachments: List<PatientAttach
             OutlinedTextField(treatmentStage, { treatmentStage = it }, label = { Text("Treatment stage") }, singleLine = true)
         } },
         confirmButton = { TextButton(onClick = { val updated = p.copy(treatmentType = treatmentType.trim(), treatmentStage = treatmentStage.trim()); editing = null; scope.launch(Dispatchers.IO) { dao.updateAttachment(updated) } }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+        dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }) }
 
     deletePending?.let { chosen -> AlertDialog(onDismissRequest = { deletePending = null }, title = { Text("Delete original files?") },
         text = { Text("This deletes ${chosen.size} selected files from this patient. Removing a collection link alone does not delete an original file.") },
@@ -221,7 +221,7 @@ internal fun PatientGallery(patientCode: String, attachments: List<PatientAttach
             deletePending = null; selected = emptySet(); mode = "PHOTOS"; persist("mode", mode)
             chosen.forEach { p -> scope.launch(Dispatchers.IO) { dao.removeGalleryLinksForAttachment(p.id); onDeleteOriginal(p) } }
         }) { Text("Delete originals", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { deletePending = null }) { Text("Cancel") } })
+        dismissButton = { TextButton(onClick = { deletePending = null }) { Text("Cancel") } }) }
 
     if (viewer != null && viewer.mimeType.startsWith("image/")) Dialog(onDismissRequest = { viewerIndex = -1 },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
