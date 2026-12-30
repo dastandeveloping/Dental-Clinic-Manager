@@ -15,8 +15,8 @@ android {
         applicationId = "com.dastan.dentalclinics"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1066
-        versionName = "1.0.66"
+        versionCode = 1067
+        versionName = "1.0.67"
     }
 
     signingConfigs {
