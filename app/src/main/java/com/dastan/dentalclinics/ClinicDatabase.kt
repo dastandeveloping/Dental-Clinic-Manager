@@ -151,7 +151,28 @@ data class PatientAttachment(
     val displayName: String,
     val uri: String,
     val mimeType: String,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "''") val treatmentType: String = "",
+    @ColumnInfo(defaultValue = "''") val treatmentStage: String = ""
+)
+
+@Entity(tableName = "patient_gallery_collections", indices = [Index(value = ["patientCode"])])
+data class PatientGalleryCollection(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val patientCode: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+/** Collection links reference existing attachments; they never copy or own source files. */
+@Entity(
+    tableName = "patient_gallery_collection_items",
+    indices = [Index(value = ["collectionId", "attachmentId"], unique = true), Index(value = ["attachmentId"])]
+)
+data class PatientGalleryCollectionItem(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val collectionId: Int,
+    val attachmentId: Int
 )
 
 @Entity(tableName = "odontogram_entries")
@@ -294,6 +315,33 @@ interface ClinicDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addAttachment(item: PatientAttachment)
 
+    @androidx.room.Update
+    suspend fun updateAttachment(item: PatientAttachment)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addPatientGalleryCollection(item: PatientGalleryCollection): Long
+
+    @Query("SELECT * FROM patient_gallery_collections WHERE patientCode = :patientCode ORDER BY name COLLATE NOCASE")
+    fun patientGalleryCollections(patientCode: String): Flow<List<PatientGalleryCollection>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addGalleryCollectionItem(item: PatientGalleryCollectionItem)
+
+    @Query("SELECT attachmentId FROM patient_gallery_collection_items WHERE collectionId = :collectionId")
+    fun galleryAttachmentIds(collectionId: Int): Flow<List<Int>>
+
+    @Query("DELETE FROM patient_gallery_collection_items WHERE collectionId = :collectionId AND attachmentId = :attachmentId")
+    suspend fun removeGalleryCollectionItem(collectionId: Int, attachmentId: Int)
+
+    @Query("DELETE FROM patient_gallery_collection_items WHERE collectionId = :collectionId")
+    suspend fun clearGalleryCollectionItems(collectionId: Int)
+
+    @Query("DELETE FROM patient_gallery_collections WHERE id = :collectionId")
+    suspend fun deletePatientGalleryCollection(collectionId: Int)
+
+    @Query("DELETE FROM patient_gallery_collection_items WHERE attachmentId = :attachmentId")
+    suspend fun removeGalleryLinksForAttachment(attachmentId: Int)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveOdontogramEntry(item: OdontogramEntry)
 
@@ -380,8 +428,8 @@ interface ClinicDao {
 }
 
 @Database(
-    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
-    version = 14,
+    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, PatientGalleryCollection::class, PatientGalleryCollectionItem::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
+    version = 15,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -690,6 +738,18 @@ abstract class ClinicDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE patient_attachments ADD COLUMN treatmentType TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE patient_attachments ADD COLUMN treatmentStage TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE TABLE IF NOT EXISTS patient_gallery_collections (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, patientCode TEXT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_patient_gallery_collections_patientCode ON patient_gallery_collections(patientCode)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS patient_gallery_collection_items (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, collectionId INTEGER NOT NULL, attachmentId INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_patient_gallery_collection_items_collectionId_attachmentId ON patient_gallery_collection_items(collectionId, attachmentId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_patient_gallery_collection_items_attachmentId ON patient_gallery_collection_items(attachmentId)")
+            }
+        }
+
         @Volatile private var INSTANCE: ClinicDatabase? = null
 
         fun get(context: Context): ClinicDatabase =
@@ -698,7 +758,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClinicDatabase::class.java,
                     "dental_clinics.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).addCallback(object : RoomDatabase.Callback() {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         installPatientActivityTriggers(db)

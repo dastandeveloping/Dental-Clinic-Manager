@@ -688,6 +688,7 @@ internal fun ClinicAppContent(
                                 },
                                 treatments = treatments.filter { it.patientName == patient.name },
                                 attachments = patientAttachments.filter { it.patientCode == patient.code },
+                                galleryDao = dao,
                                 onBack = { setScreen("patients") },
                                 onEditPatient = { showEditPatientDialog = true },
                                 onCreateInvoice = { showInvoiceDialog = true },
@@ -1871,6 +1872,7 @@ private fun PatientProfilePage(
     payments: List<Payment>,
     treatments: List<Treatment>,
     attachments: List<PatientAttachment>,
+    galleryDao: ClinicDao,
     onBack: () -> Unit,
     onEditPatient: () -> Unit,
     onCreateInvoice: () -> Unit,
@@ -2008,29 +2010,18 @@ private fun PatientProfilePage(
             if (payments.isEmpty()) Text("No payments recorded.")
             payments.forEach { Text("${it.amount} ${it.currency} • ${it.date} ${it.note}") }
         } }
-        item { ProfileSection("Patient documents (${attachments.size})") {
-            Text("Files added here stay linked to patient ID ${patient.code}.", color = MaterialTheme.colorScheme.tertiary)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAddAttachment, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
-                    Text("＋ Add documents")
-                }
-                OutlinedButton(onClick = onAddFromGallery, modifier = Modifier.weight(1f)) {
-                    Text("＋ Gallery albums")
-                }
-            }
-            OutlinedButton(onClick = onAddFolder, modifier = Modifier.fillMaxWidth()) {
-                Text("＋ Import existing Gallery folder")
-            }
-            if (attachments.isEmpty()) Text("No documents uploaded yet.")
-            attachments.forEach { file ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onOpenAttachment(file) }, modifier = Modifier.weight(1f)) {
-                        Text(file.displayName, maxLines = 2)
-                    }
-                    TextButton(onClick = { onDeleteAttachment(file) }) { Text(L("Delete"), color = Color(0xFFB3261E)) }
-                }
-            }
-        } }
+        item {
+            PatientGallery(
+                patientCode = patient.code,
+                attachments = attachments,
+                dao = galleryDao,
+                onAddDocuments = onAddAttachment,
+                onAddPhotos = onAddFromGallery,
+                onAddFolder = onAddFolder,
+                onOpenDocument = onOpenAttachment,
+                onDeleteOriginal = onDeleteAttachment
+            )
+        }
     }
 }
 
