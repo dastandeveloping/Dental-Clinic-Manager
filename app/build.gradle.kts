@@ -12,7 +12,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.dastan.dentalclinics"
+        applicationId = "com.dastan.pocketclinic"
         minSdk = 24
         targetSdk = 36
         versionCode = 1064

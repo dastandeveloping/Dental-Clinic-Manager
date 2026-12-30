@@ -218,7 +218,7 @@ fun BrandLogoBadge(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(ClinicNavy)
+            .background(ClinicTeal)
             .then(
                 if (showBorder) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.35f), shape)
                 else Modifier
@@ -226,8 +226,8 @@ fun BrandLogoBadge(
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.dentalclinics_launcher),
-            contentDescription = "DentalClinics logo",
+            painter = painterResource(id = R.drawable.pocket_clinic_logo_1798624454647),
+            contentDescription = "Pocket Clinic logo",
             modifier = Modifier
                 .size(size)
                 .clip(shape)
