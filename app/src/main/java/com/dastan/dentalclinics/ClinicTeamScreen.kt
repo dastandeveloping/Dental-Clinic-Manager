@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,7 +28,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -35,14 +35,12 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -103,14 +101,16 @@ internal fun ClinicTeamScreen(
     var feedbackIsError by remember { mutableStateOf(false) }
     var showSwitchClinicDialog by remember { mutableStateOf(false) }
 
-    // Invite form state
-    var inviteTab by remember { mutableIntStateOf(0) } // 0 = Link, 1 = Direct email
+    // Manager tools: shareable link, direct account creation, or email invitation.
+    var inviteTab by remember { mutableIntStateOf(0) } // 0 = Link, 1 = Direct Add, 2 = Email invitation
     var inviteName by remember { mutableStateOf("") }
     var inviteEmail by remember { mutableStateOf("") }
     var invitePhone by remember { mutableStateOf("") }
     var inviteSpecialty by remember { mutableStateOf("") }
+    var inviteRole by remember { mutableStateOf("DENTIST") }
     var inviteBusy by remember { mutableStateOf(false) }
     var generatedInvite by remember { mutableStateOf<InviteLinkResult?>(null) }
+    var createdCredentials by remember { mutableStateOf<DirectDentistCredentials?>(null) }
     var editingMember by remember { mutableStateOf<TeamMemberRecord?>(null) }
     var avatarRefresh by remember { mutableIntStateOf(0) }
 
@@ -299,76 +299,6 @@ internal fun ClinicTeamScreen(
             }
         }
 
-        // Dentist seats quota & additional fee notice (My Clinics have permanent unlimited access)
-        val activeSeatCount = snapshot?.members?.count { it.active } ?: 0
-        val seatLimitReached = !activeClinic.isOwnerClinic &&
-            !canAddDentistSeat(activeSeatCount, activeClinic.maxDentistSeats, session.isOwner, activeClinic.isOwnerClinic)
-        val extraFeeLabel = formatExtraSeatFee(activeClinic.extraSeatFeeAmount, activeClinic.extraSeatFeeCurrency)
-        Surface(
-            color = when {
-                activeClinic.isOwnerClinic -> ClinicTeal.copy(alpha = 0.14f)
-                seatLimitReached -> MaterialTheme.colorScheme.errorContainer
-                else -> MaterialTheme.colorScheme.surfaceVariant
-            },
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = when {
-                        activeClinic.isOwnerClinic -> Icons.Outlined.CheckCircle
-                        seatLimitReached -> Icons.Outlined.WarningAmber
-                        else -> Icons.Outlined.Groups
-                    },
-                    contentDescription = null,
-                    tint = when {
-                        activeClinic.isOwnerClinic -> ClinicTeal
-                        seatLimitReached -> MaterialTheme.colorScheme.onErrorContainer
-                        else -> MaterialTheme.colorScheme.primary
-                    },
-                    modifier = Modifier.padding(top = 2.dp).size(18.dp)
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (activeClinic.isOwnerClinic) {
-                        Text(
-                            L("My Clinic · Permanent"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = ClinicTeal
-                        )
-                        Text(
-                            L("Permanent free access for your own clinic. Never expires and includes unlimited dentists."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    } else {
-                        Text(
-                            "${L("Dentist seats")}: $activeSeatCount / ${activeClinic.maxDentistSeats}" +
-                                if (extraFeeLabel.isNotBlank()) " · ${L("Extra dentist fee")}: $extraFeeLabel" else "",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            if (seatLimitReached) {
-                                L("Dentist seat limit reached for this clinic. Contact the Platform Owner to add extra dentist seats (additional fee applies).")
-                            } else if (!session.isOwner) {
-                                L("Each customer account includes 1 clinic. Extra dentists can be added per clinic for an additional fee.")
-                            } else {
-                                L("Platform Owner can increase dentist seats and set an extra fee in Clinic Accounts.")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (seatLimitReached) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
         // Invite card (Managers & Owners only)
         if (canManage) {
             Card(
@@ -401,14 +331,18 @@ internal fun ClinicTeamScreen(
                     }
 
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        listOf(L("Invite Link"), L("Direct Email")).forEachIndexed { idx, label ->
+                        listOf(L("Invite Link"), L("Direct Add"), L("Email Invite")).forEachIndexed { idx, label ->
                             SegmentedButton(
                                 selected = inviteTab == idx,
-                                onClick = { inviteTab = idx; feedback = null },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
+                                onClick = { inviteTab = idx; feedback = null; generatedInvite = null; createdCredentials = null },
+                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3),
                                 icon = {
                                     Icon(
-                                        imageVector = if (idx == 0) Icons.Outlined.Link else Icons.Outlined.Email,
+                                        imageVector = when (idx) {
+                                            0 -> Icons.Outlined.Link
+                                            1 -> Icons.Outlined.PersonAdd
+                                            else -> Icons.Outlined.Email
+                                        },
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -417,48 +351,111 @@ internal fun ClinicTeamScreen(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = inviteName,
-                        onValueChange = { inviteName = it },
-                        label = { Text(L("Full name")) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = inviteEmail,
-                        onValueChange = { inviteEmail = it },
-                        label = {
-                            Text(if (inviteTab == 0) L("Email (optional)") else L("Email address *"))
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (inviteTab == 1) {
-                        OutlinedTextField(
-                            value = invitePhone,
-                            onValueChange = { invitePhone = it },
-                            label = { Text(L("Phone (optional)")) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            modifier = Modifier.fillMaxWidth()
+                    when (inviteTab) {
+                        0 -> Text(
+                            L("Create a shareable link. The dentist registers with their own email and password, then waits for your approval. Each link can be used once and is bound to the first device."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        OutlinedTextField(
-                            value = inviteSpecialty,
-                            onValueChange = { inviteSpecialty = it },
-                            label = { Text(L("Specialty (optional)")) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        1 -> {
+                            Text(
+                                L("Create the Dentist account now. Full name and phone are required; email and specialty are optional. Share the one-time password with the Dentist privately."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = inviteName,
+                                onValueChange = { inviteName = it },
+                                label = { Text(L("Full name *")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = invitePhone,
+                                onValueChange = { invitePhone = it },
+                                label = { Text(L("Phone number *")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = inviteEmail,
+                                onValueChange = { inviteEmail = it },
+                                label = { Text(L("Email address (optional)")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = inviteSpecialty,
+                                onValueChange = { inviteSpecialty = it },
+                                label = { Text(L("Specialty (optional)")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        else -> {
+                            if (session.isOwner) {
+                                Text(L("Assign role"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    listOf("DENTIST" to L("Dentist"), "MANAGER" to L("Manager")).forEachIndexed { idx, option ->
+                                        SegmentedButton(
+                                            selected = inviteRole == option.first,
+                                            onClick = { inviteRole = option.first; feedback = null },
+                                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2)
+                                        ) { Text(option.second, maxLines = 1) }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = inviteName,
+                                onValueChange = { inviteName = it },
+                                label = { Text(L("Full name *")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = inviteEmail,
+                                onValueChange = { inviteEmail = it },
+                                label = { Text(L("Email address *")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = invitePhone,
+                                onValueChange = { invitePhone = it },
+                                label = { Text(L("Phone (optional)")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = inviteSpecialty,
+                                onValueChange = { inviteSpecialty = it },
+                                label = { Text(L("Specialty (optional)")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
 
-                    val canSubmit = !inviteBusy && !seatLimitReached && (
-                        if (inviteTab == 0) true else inviteName.isNotBlank() && inviteEmail.contains("@")
-                        )
+                    val validOptionalEmail = inviteEmail.isBlank() ||
+                        Patterns.EMAIL_ADDRESS.matcher(inviteEmail.trim()).matches()
+                    val canSubmit = !inviteBusy && when (inviteTab) {
+                        0 -> true
+                        1 -> inviteName.isNotBlank() && invitePhone.isNotBlank() && validOptionalEmail
+                        else -> inviteName.isNotBlank() &&
+                            Patterns.EMAIL_ADDRESS.matcher(inviteEmail.trim()).matches()
+                    }
 
                     Button(
                         onClick = {
@@ -468,39 +465,50 @@ internal fun ClinicTeamScreen(
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
                                     runCatching {
-                                        if (inviteTab == 0) {
-                                            ClinicTeamApi.createInviteLink(
-                                                session = session,
-                                                clinicId = activeClinic.id,
-                                                fullName = inviteName,
-                                                email = inviteEmail
+                                        when (inviteTab) {
+                                            0 -> Pair(
+                                                ClinicTeamApi.createInviteLink(session = session, clinicId = activeClinic.id),
+                                                null as DirectDentistCredentials?
                                             )
-                                        } else {
-                                            ClinicTeamApi.sendDirectInvite(
-                                                session = session,
-                                                clinicId = activeClinic.id,
-                                                role = if (session.isOwner) "MANAGER" else "DENTIST",
-                                                fullName = inviteName,
-                                                email = inviteEmail,
-                                                phone = invitePhone,
-                                                specialty = inviteSpecialty
+                                            1 -> Pair(
+                                                null as InviteLinkResult?,
+                                                ClinicTeamApi.addDentistDirect(
+                                                    session = session,
+                                                    clinicId = activeClinic.id,
+                                                    fullName = inviteName,
+                                                    phone = invitePhone,
+                                                    email = inviteEmail,
+                                                    specialty = inviteSpecialty
+                                                )
                                             )
-                                            null
+                                            else -> {
+                                                ClinicTeamApi.sendDirectInvite(
+                                                    session = session,
+                                                    clinicId = activeClinic.id,
+                                                    role = if (session.isOwner) inviteRole else "DENTIST",
+                                                    fullName = inviteName,
+                                                    email = inviteEmail,
+                                                    phone = invitePhone,
+                                                    specialty = inviteSpecialty
+                                                )
+                                                Pair(null, null)
+                                            }
                                         }
                                     }
                                 }
-                                res.onSuccess { linkResult ->
+                                res.onSuccess { (linkResult, credentials) ->
                                     feedbackIsError = false
-                                    if (inviteTab == 0 && linkResult != null) {
-                                        generatedInvite = linkResult
-                                        feedback = lStr("Single-use invite link ready (expires in 72h). Share it privately.")
-                                    } else {
-                                        feedback = "${lStr("Invitation sent to")} ${inviteEmail.trim()}."
-                                        invitePhone = ""
-                                        inviteSpecialty = ""
+                                    generatedInvite = linkResult
+                                    createdCredentials = credentials
+                                    feedback = when (inviteTab) {
+                                        0 -> lStr("Single-use invite link ready (expires in 72h). Share it privately.")
+                                        1 -> lStr("Dentist account created. Copy the temporary password now; it is shown only once.")
+                                        else -> lStr("Email invitation sent or existing account assigned.")
                                     }
                                     inviteName = ""
                                     inviteEmail = ""
+                                    invitePhone = ""
+                                    inviteSpecialty = ""
                                     loadTeam()
                                 }.onFailure {
                                     feedbackIsError = true
@@ -523,9 +531,50 @@ internal fun ClinicTeamScreen(
                             )
                         } else {
                             Text(
-                                if (inviteTab == 0) L("Generate invite link") else L("Send invitation"),
+                                when (inviteTab) {
+                                    0 -> L("Generate invite link")
+                                    1 -> L("Create Dentist account")
+                                    else -> L("Send invitation")
+                                },
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+
+                    createdCredentials?.let { credentials ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(L("New Dentist login details"), fontWeight = FontWeight.Bold)
+                                Text("${L("Dentist")}: ${credentials.fullName}")
+                                Text("${L("Login with phone")}: ${credentials.loginIdentifier}")
+                                Text("${L("Temporary password")}: ${credentials.temporaryPassword}", fontWeight = FontWeight.Bold)
+                                FilledTonalButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val details = "${credentials.fullName}\nLogin: ${credentials.loginIdentifier}\nTemporary password: ${credentials.temporaryPassword}"
+                                        cm.setPrimaryClip(ClipData.newPlainText("DentalClinics Dentist Login", details))
+                                        Toast.makeText(context, lStr("Login details copied"), Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(L("Copy login details"))
+                                }
+                                Text(
+                                    L("Ask the Dentist to sign in with this phone number and change the temporary password after the first login."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
@@ -883,112 +932,37 @@ internal fun ClinicSwitcherDialog(
     clinics: List<AuthorizedClinic>,
     activeClinicId: String,
     onDismiss: () -> Unit,
-    onAddClinic: (() -> Unit)? = null,
     onSelect: (AuthorizedClinic) -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(L("Switch clinic"), fontWeight = FontWeight.Bold) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val myClinics = clinics.filter { it.isOwnerClinic }
-                val customerClinics = clinics.filterNot { it.isOwnerClinic }
-
-                if (myClinics.isNotEmpty()) {
-                    Text(
-                        L("My Clinics (Permanent)"),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = ClinicTeal,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                    )
-                    myClinics.forEachIndexed { index, clinic ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelect(clinic) }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = clinic.id == activeClinicId,
-                                onClick = { onSelect(clinic) }
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(clinic.name, fontWeight = FontWeight.SemiBold)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    ClinicAccessBadge(clinic)
-                                    DentistSeatBadge(clinic)
-                                }
-                            }
-                        }
-                        if (index < myClinics.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        }
-                    }
-                }
-
-                if (customerClinics.isNotEmpty()) {
-                    if (myClinics.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    Text(
-                        L("Customer Clinics (Buyers)"),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                    )
-                    customerClinics.forEachIndexed { index, clinic ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelect(clinic) }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = clinic.id == activeClinicId,
-                                onClick = { onSelect(clinic) }
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(clinic.name, fontWeight = FontWeight.SemiBold)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    ClinicAccessBadge(clinic)
-                                    DentistSeatBadge(clinic)
-                                }
-                            }
-                        }
-                        if (index < customerClinics.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        }
-                    }
-                }
-                if (onAddClinic != null) {
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = onAddClinic,
-                        shape = RoundedCornerShape(12.dp),
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                clinics.forEachIndexed { index, clinic ->
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelect(clinic) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(L("Add New Clinic"), fontWeight = FontWeight.Bold)
+                        RadioButton(
+                            selected = clinic.id == activeClinicId,
+                            onClick = { onSelect(clinic) }
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(clinic.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${clinic.role} · ${clinic.subscriptionStatus}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (index < clinics.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }

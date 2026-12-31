@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -44,13 +43,12 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,6 +83,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -96,47 +96,15 @@ internal data class AuthorizedClinic(
     val name: String,
     val role: String,
     val subscriptionStatus: String = "TRIALING",
-    val expiresAtMillis: Long? = null,
-    val isUnlimited: Boolean = false,
-    val isOwnerClinic: Boolean = false,
-    val includedDentistSeats: Int = DEFAULT_INCLUDED_DENTIST_SEATS,
-    val extraDentistSeats: Int = 0,
-    val extraSeatFeeAmount: String = "",
-    val extraSeatFeeCurrency: String = "USD"
-) {
-    val maxDentistSeats: Int
-        get() = totalDentistSeats(includedDentistSeats, extraDentistSeats)
+    val accessType: String = "STANDARD_TRIAL",
+    val trialEndsAt: String? = null,
+    val accessEndsAt: String? = null
+)
 
-    fun effectiveAccess(nowMillis: Long = System.currentTimeMillis()): EffectiveClinicAccess {
-        val mode = when {
-            isOwnerClinic || isUnlimited -> ClinicPlanMode.UNLIMITED
-            subscriptionStatus.equals("ACTIVE", true) -> ClinicPlanMode.CUSTOM_DAYS
-            else -> ClinicPlanMode.TRIAL_14_DAYS
-        }
-        return computeEffectiveAccess(
-            ClinicAccessMetadata(
-                clinicId = id,
-                category = if (isOwnerClinic) ClinicCategory.OWNER_OWNED else ClinicCategory.CUSTOMER,
-                planMode = mode,
-                expiresAtMillis = if (isOwnerClinic) null else expiresAtMillis,
-                serverStatus = if (isOwnerClinic) "OWNER_PERMANENT" else subscriptionStatus,
-                includedDentistSeats = includedDentistSeats,
-                extraDentistSeats = extraDentistSeats,
-                extraSeatFeeAmount = extraSeatFeeAmount,
-                extraSeatFeeCurrency = extraSeatFeeCurrency
-            ),
-            nowMillis = nowMillis
-        )
-    }
-
-    fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Int? {
-        if (isOwnerClinic || isUnlimited) return null
-        val exp = expiresAtMillis ?: return null
-        val diff = exp - nowMillis
-        if (diff <= 0L) return 0
-        return ((diff + DAY_IN_MILLIS - 1L) / DAY_IN_MILLIS).toInt()
-    }
-}
+internal data class ClinicRegistrationOutcome(
+    val session: SupabaseSession?,
+    val requiresEmailConfirmation: Boolean
+)
 
 internal data class SupabaseSession(
     val accessToken: String,
@@ -152,10 +120,48 @@ internal data class SupabaseSession(
         get() = clinics.firstOrNull { it.id == activeClinicId } ?: clinics.firstOrNull()
 
     val isReadOnly: Boolean
-        get() = !isOwner && activeClinic?.let { !it.isOwnerClinic && isAccessReadOnly(it.effectiveAccess()) } == true
+        get() {
+            val clinic = activeClinic ?: return false
+            return !isOwner && effectiveClinicSubscriptionStatus(
+                accessType = clinic.accessType,
+                storedStatus = clinic.subscriptionStatus,
+                trialEndsAt = clinic.trialEndsAt,
+                accessEndsAt = clinic.accessEndsAt
+            ) in setOf("READ_ONLY", "SUSPENDED")
+        }
 }
 
 internal class AuthDeniedException(message: String) : IllegalStateException(message)
+
+/**
+ * Resolves a clinic's effective access from server-owned subscription fields.
+ * Owner grants are time-bounded or permanent; the standard customer trial is 14 days.
+ */
+internal fun effectiveClinicSubscriptionStatus(
+    accessType: String,
+    storedStatus: String,
+    trialEndsAt: String?,
+    accessEndsAt: String?,
+    nowEpochSeconds: Long = System.currentTimeMillis() / 1000L
+): String {
+    fun isFuture(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val expiry = runCatching { Instant.parse(value).epochSecond }
+            .recoverCatching { OffsetDateTime.parse(value).toEpochSecond() }
+            .getOrNull() ?: return false
+        return expiry > nowEpochSeconds
+    }
+
+    return when (accessType.uppercase()) {
+        "OWNER_UNLIMITED" -> "ACTIVE"
+        "OWNER_CUSTOM" -> if (isFuture(accessEndsAt)) "ACTIVE" else "READ_ONLY"
+        "STANDARD_TRIAL" -> if (isFuture(trialEndsAt)) "TRIALING" else "READ_ONLY"
+        else -> when (storedStatus.uppercase()) {
+            "ACTIVE", "SUSPENDED" -> storedStatus.uppercase()
+            else -> if (isFuture(trialEndsAt)) "TRIALING" else "READ_ONLY"
+        }
+    }
+}
 
 internal object ActiveCloudSession {
     @Volatile
@@ -166,19 +172,6 @@ internal fun persistActiveClinicSelection(context: Context, clinicId: String) {
     val current = ActiveCloudSession.current ?: return
     if (current.clinics.none { it.id == clinicId }) return
     val updated = current.copy(activeClinicId = clinicId)
-    ActiveCloudSession.current = updated
-    EncryptedSessionStore(context).save(updated)
-}
-
-internal fun upsertClinicInActiveSession(context: Context, clinic: AuthorizedClinic, selectIt: Boolean = false) {
-    val current = ActiveCloudSession.current ?: return
-    val updatedList = current.clinics.toMutableList()
-    val idx = updatedList.indexOfFirst { it.id == clinic.id }
-    if (idx >= 0) updatedList[idx] = clinic else updatedList.add(clinic)
-    val updated = current.copy(
-        clinics = updatedList,
-        activeClinicId = if (selectIt) clinic.id else current.activeClinicId.ifBlank { clinic.id }
-    )
     ActiveCloudSession.current = updated
     EncryptedSessionStore(context).save(updated)
 }
@@ -214,13 +207,9 @@ private class EncryptedSessionStore(context: Context) {
                     .put("name", c.name)
                     .put("role", c.role)
                     .put("subscriptionStatus", c.subscriptionStatus)
-                    .put("isUnlimited", c.isUnlimited)
-                    .put("isOwnerClinic", c.isOwnerClinic)
-                    .put("includedDentistSeats", c.includedDentistSeats)
-                    .put("extraDentistSeats", c.extraDentistSeats)
-                    .put("extraSeatFeeAmount", c.extraSeatFeeAmount)
-                    .put("extraSeatFeeCurrency", c.extraSeatFeeCurrency)
-                    .apply { if (c.expiresAtMillis != null) put("expiresAtMillis", c.expiresAtMillis) }
+                    .put("accessType", c.accessType)
+                    .put("trialEndsAt", c.trialEndsAt)
+                    .put("accessEndsAt", c.accessEndsAt)
             )
         }
         val plain = JSONObject().apply {
@@ -233,75 +222,80 @@ private class EncryptedSessionStore(context: Context) {
             put("clinics", clinicsArray)
             put("expires", session.expiresAtSeconds)
         }.toString().toByteArray(StandardCharsets.UTF_8)
+        prefs.edit()
+            .putString("payload", encodeEncrypted(plain))
+            .putString("saved_${session.userId}", encodeEncrypted(plain))
+            .apply()
+    }
+
+    private fun encodeEncrypted(plain: ByteArray): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val encrypted = cipher.doFinal(plain)
-        val packed = cipher.iv + encrypted
-        prefs.edit().putString("payload", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(plain), Base64.NO_WRAP)
+    }
+
+    private fun decodeEncrypted(payload: String): SupabaseSession {
+        val packed = Base64.decode(payload, Base64.NO_WRAP)
+        require(packed.size > 12) { "Invalid saved session" }
+        val iv = packed.copyOfRange(0, 12)
+        val encrypted = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        val json = JSONObject(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
+        val clinicsArr = json.optJSONArray("clinics") ?: JSONArray()
+        val clinics = buildList {
+            for (i in 0 until clinicsArr.length()) {
+                val obj = clinicsArr.optJSONObject(i) ?: continue
+                add(
+                    AuthorizedClinic(
+                        id = obj.optString("id"),
+                        name = obj.optString("name"),
+                        role = obj.optString("role", "DENTIST"),
+                        subscriptionStatus = obj.optString("subscriptionStatus", "TRIALING"),
+                        accessType = obj.optString("accessType", "STANDARD_TRIAL"),
+                        trialEndsAt = obj.optString("trialEndsAt").takeUnless { it.isBlank() || it == "null" },
+                        accessEndsAt = obj.optString("accessEndsAt").takeUnless { it.isBlank() || it == "null" }
+                    )
+                )
+            }
+        }
+        return SupabaseSession(
+            accessToken = json.getString("access"),
+            refreshToken = json.getString("refresh"),
+            userId = json.getString("user"),
+            email = json.optString("email"),
+            isOwner = json.optBoolean("isOwner", false),
+            activeClinicId = json.optString("activeClinicId"),
+            clinics = clinics,
+            expiresAtSeconds = json.getLong("expires")
+        )
     }
 
     fun read(): SupabaseSession? {
         val payload = prefs.getString("payload", null) ?: return null
-        return runCatching {
-            val packed = Base64.decode(payload, Base64.NO_WRAP)
-            require(packed.size > 12) { "Invalid saved session" }
-            val iv = packed.copyOfRange(0, 12)
-            val encrypted = packed.copyOfRange(12, packed.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            val json = JSONObject(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
-            val clinicsArr = json.optJSONArray("clinics") ?: JSONArray()
-            val clinics = buildList {
-                for (i in 0 until clinicsArr.length()) {
-                    val obj = clinicsArr.optJSONObject(i) ?: continue
-                    val name = obj.optString("name")
-                    val storedStatus = obj.optString("subscriptionStatus", "TRIALING")
-                    val storedIsOwner = obj.optBoolean("isOwnerClinic", false) ||
-                        storedStatus.equals("OWNER_PERMANENT", true) ||
-                        isKnownOwnerClinicName(name)
-                    add(
-                        AuthorizedClinic(
-                            id = obj.optString("id"),
-                            name = name,
-                            role = obj.optString("role", "DENTIST"),
-                            subscriptionStatus = if (storedIsOwner) "OWNER_PERMANENT" else storedStatus,
-                            expiresAtMillis = if (storedIsOwner) {
-                                null
-                            } else if (obj.has("expiresAtMillis") && !obj.isNull("expiresAtMillis")) {
-                                obj.optLong("expiresAtMillis")
-                            } else {
-                                null
-                            },
-                            isUnlimited = storedIsOwner || obj.optBoolean("isUnlimited", false),
-                            isOwnerClinic = storedIsOwner,
-                            includedDentistSeats = obj.optInt("includedDentistSeats", DEFAULT_INCLUDED_DENTIST_SEATS).coerceAtLeast(1),
-                            extraDentistSeats = obj.optInt("extraDentistSeats", 0).coerceAtLeast(0),
-                            extraSeatFeeAmount = obj.optString("extraSeatFeeAmount", ""),
-                            extraSeatFeeCurrency = obj.optString("extraSeatFeeCurrency", "USD")
-                        )
-                    )
-                }
-            }
-            SupabaseSession(
-                accessToken = json.getString("access"),
-                refreshToken = json.getString("refresh"),
-                userId = json.getString("user"),
-                email = json.optString("email"),
-                isOwner = json.optBoolean("isOwner", false),
-                activeClinicId = json.optString("activeClinicId"),
-                clinics = clinics,
-                expiresAtSeconds = json.getLong("expires")
-            )
-        }.getOrElse {
+        return runCatching { decodeEncrypted(payload) }.getOrElse {
             clear()
             null
         }
+    }
+
+    fun savedSessions(): List<SupabaseSession> =
+        prefs.all.entries
+            .filter { it.key.startsWith("saved_") && it.value is String }
+            .mapNotNull { entry -> runCatching { decodeEncrypted(entry.value as String) }.getOrNull() }
+            .distinctBy { it.userId }
+
+    fun removeSaved(userId: String) {
+        prefs.edit().remove("saved_$userId").apply()
     }
 
     fun clear() {
         prefs.edit().remove("payload").apply()
     }
 }
+
+internal fun refreshDentalClinicsCloudSession(context: Context, session: SupabaseSession): SupabaseSession =
+    SupabaseMultiRoleAuth.refreshForCloudSync(context, session)
 
 private object SupabaseMultiRoleAuth {
     fun request(
@@ -380,13 +374,22 @@ private object SupabaseMultiRoleAuth {
         )
     }
 
-    private fun loadAuthorizedAccess(context: Context, base: SupabaseSession): SupabaseSession {
+    private fun loadAuthorizedAccess(base: SupabaseSession, deviceId: String, deviceLabel: String): SupabaseSession {
         val user = JSONObject(request("/auth/v1/user", "GET", base.accessToken))
         val authenticatedId = user.optString("id")
         val authenticatedEmail = user.optString("email").ifBlank { base.email }
         if (authenticatedId.isBlank() || !authenticatedId.equals(base.userId, ignoreCase = true)) {
             throw AuthDeniedException("The Supabase session identity could not be verified.")
         }
+        val userMetadata = user.optJSONObject("user_metadata")
+        if (userMetadata?.optBoolean("dentalclinics_clinic_registration_pending", false) == true) {
+            request("/functions/v1/complete-clinic-registration", "POST", base.accessToken, JSONObject())
+        }
+        val deviceCheck = JSONObject()
+            .put("device_id", deviceId)
+            .put("device_label", deviceLabel)
+        request("/functions/v1/check-device-binding", "POST", base.accessToken, deviceCheck)
+
         val encodedId = URLEncoder.encode(authenticatedId, "UTF-8")
 
         val ownerRows = JSONArray(
@@ -415,76 +418,39 @@ private object SupabaseMultiRoleAuth {
             request("/rest/v1/clinics?select=id,name&order=created_at.asc", "GET", base.accessToken)
         )
 
-        val subMap = runCatching {
-            val subs = JSONArray(
-                request("/rest/v1/clinic_subscriptions?select=*", "GET", base.accessToken)
+        val subs = JSONArray(
+            request(
+                "/rest/v1/clinic_subscriptions?select=clinic_id,status,access_type,trial_ends_at,access_ends_at",
+                "GET",
+                base.accessToken
             )
-            buildMap {
-                for (i in 0 until subs.length()) {
-                    val obj = subs.optJSONObject(i) ?: continue
-                    val cid = obj.optString("clinic_id")
-                    put(cid, obj)
-                }
+        )
+        val subscriptionByClinic = buildMap<String, JSONObject> {
+            for (i in 0 until subs.length()) {
+                val obj = subs.optJSONObject(i) ?: continue
+                put(obj.optString("clinic_id"), obj)
             }
-        }.getOrDefault(emptyMap())
+        }
 
         val clinics = buildList {
             for (i in 0 until clinicRows.length()) {
                 val c = clinicRows.optJSONObject(i) ?: continue
                 val id = c.optString("id")
                 val role = if (isOwner) "OWNER" else roleByClinic[id] ?: continue
-                val clinicName = c.optString("name", "Clinic")
-                val subObj = subMap[id]
-                val cachedMeta = ClinicAccessStore.load(context, id)
-                val status = subObj?.optString("status", "")?.ifBlank { null }
-                    ?: cachedMeta?.serverStatus ?: "TRIALING"
-                val planType = subObj?.optString("plan_type", "")?.ifBlank { null }
-                    ?: cachedMeta?.planMode?.name.orEmpty()
-                val categoryRaw = subObj?.optString("clinic_category", "").orEmpty()
-                val resolvedCategory = resolveClinicCategory(
-                    serverCategory = categoryRaw,
-                    serverStatus = status,
-                    cachedCategory = cachedMeta?.category,
-                    clinicName = clinicName
-                )
-                val isOwnerOwned = resolvedCategory == ClinicCategory.OWNER_OWNED
-                if (isOwnerOwned && cachedMeta?.isOwnerOwned != true) {
-                    ClinicAccessStore.save(
-                        context,
-                        buildOwnerOwnedClinicMetadata(
-                            clinicId = id,
-                            nowMillis = cachedMeta?.startedAtMillis ?: System.currentTimeMillis()
-                        )
-                    )
-                }
-                val exp = if (isOwnerOwned) null else subObj?.let {
-                    parseIsoToMillis(it.optString("expires_at"))
-                        ?: parseIsoToMillis(it.optString("trial_ends_at"))
-                } ?: cachedMeta?.expiresAtMillis
-                val includedSeats = subObj?.optInt("included_dentist_seats", 0)
-                    ?.takeIf { it > 0 } ?: cachedMeta?.includedDentistSeats ?: DEFAULT_INCLUDED_DENTIST_SEATS
-                val extraSeats = if (subObj != null && subObj.has("extra_dentist_seats") && !subObj.isNull("extra_dentist_seats")) {
-                    subObj.optInt("extra_dentist_seats", 0).coerceAtLeast(0)
-                } else {
-                    cachedMeta?.extraDentistSeats ?: 0
-                }
-                val feeAmount = subObj?.optString("extra_seat_fee_amount", "")?.ifBlank { null }
-                    ?: cachedMeta?.extraSeatFeeAmount.orEmpty()
-                val feeCurrency = subObj?.optString("extra_seat_fee_currency", "")?.ifBlank { null }
-                    ?: cachedMeta?.extraSeatFeeCurrency ?: "USD"
+                val subscription = subscriptionByClinic[id]
+                val accessType = subscription?.optString("access_type", "STANDARD_TRIAL") ?: "STANDARD_TRIAL"
+                val storedStatus = subscription?.optString("status", "READ_ONLY") ?: "READ_ONLY"
+                val trialEndsAt = subscription?.optString("trial_ends_at")?.takeUnless { it.isBlank() || it == "null" }
+                val accessEndsAt = subscription?.optString("access_ends_at")?.takeUnless { it.isBlank() || it == "null" }
                 add(
                     AuthorizedClinic(
                         id = id,
                         name = c.optString("name", "Clinic"),
                         role = role,
-                        subscriptionStatus = if (isOwnerOwned) "OWNER_PERMANENT" else status,
-                        expiresAtMillis = exp,
-                        isUnlimited = isOwnerOwned || planType.equals("UNLIMITED", true),
-                        isOwnerClinic = isOwnerOwned,
-                        includedDentistSeats = includedSeats,
-                        extraDentistSeats = extraSeats,
-                        extraSeatFeeAmount = feeAmount,
-                        extraSeatFeeCurrency = feeCurrency
+                        subscriptionStatus = effectiveClinicSubscriptionStatus(accessType, storedStatus, trialEndsAt, accessEndsAt),
+                        accessType = accessType,
+                        trialEndsAt = trialEndsAt,
+                        accessEndsAt = accessEndsAt
                     )
                 )
             }
@@ -501,16 +467,58 @@ private object SupabaseMultiRoleAuth {
         )
     }
 
-    fun signIn(context: Context, email: String, password: String): SupabaseSession {
-        require(email.isNotBlank() && password.isNotBlank()) { "Enter your email and password." }
-        val body = JSONObject().put("email", email.trim()).put("password", password)
+    fun signIn(identifier: String, password: String, deviceId: String, deviceLabel: String): SupabaseSession {
+        require(identifier.isNotBlank() && password.isNotBlank()) { "Enter your email or phone number and password." }
+        val input = identifier.trim()
+        val body = if (input.contains("@")) {
+            JSONObject().put("email", input.lowercase()).put("password", password)
+        } else {
+            JSONObject().put("phone", normalizePhoneForAuth(input)).put("password", password)
+        }
         val rawSession = parseTokenResponse(
-            JSONObject(request("/auth/v1/token?grant_type=password", "POST", body = body))
+            JSONObject(request("/auth/v1/token?grant_type=password", "POST", body = body)),
+            fallbackEmail = input
         )
-        return loadAuthorizedAccess(context, rawSession)
+        return loadAuthorizedAccess(rawSession, deviceId, deviceLabel)
     }
 
-    fun restoreOrRefresh(context: Context, store: EncryptedSessionStore): Pair<SupabaseSession?, Boolean> {
+    fun registerClinic(
+        clinicName: String,
+        managerName: String,
+        email: String,
+        phone: String,
+        password: String,
+        deviceId: String,
+        deviceLabel: String
+    ): ClinicRegistrationOutcome {
+        val name = clinicName.trim()
+        val fullName = managerName.trim()
+        val normalizedEmail = email.trim().lowercase()
+        require(name.isNotBlank() && name.length <= 160) { "Enter a clinic name (1–160 characters)." }
+        require(fullName.isNotBlank() && fullName.length <= 160) { "Enter the Manager's full name." }
+        require(normalizedEmail.matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))) { "Enter a valid email address." }
+        require(password.length in 8..128) { "Choose a password with at least 8 characters." }
+        require(phone.length <= 40) { "Phone number is too long." }
+
+        val metadata = JSONObject()
+            .put("full_name", fullName)
+            .put("phone", phone.trim())
+            .put("dentalclinics_clinic_name", name)
+            .put("dentalclinics_clinic_registration_pending", true)
+        val body = JSONObject()
+            .put("email", normalizedEmail)
+            .put("password", password)
+            .put("data", metadata)
+        val signup = JSONObject(request("/auth/v1/signup", "POST", body = body))
+        if (signup.optString("access_token").isBlank()) {
+            return ClinicRegistrationOutcome(session = null, requiresEmailConfirmation = true)
+        }
+        val raw = parseTokenResponse(signup, fallbackEmail = normalizedEmail)
+        val verified = loadAuthorizedAccess(raw, deviceId, deviceLabel)
+        return ClinicRegistrationOutcome(session = verified, requiresEmailConfirmation = false)
+    }
+
+    fun restoreOrRefresh(store: EncryptedSessionStore, deviceId: String, deviceLabel: String): Pair<SupabaseSession?, Boolean> {
         val cached = store.read() ?: return Pair(null, false)
         return try {
             var session = cached
@@ -523,7 +531,7 @@ private object SupabaseMultiRoleAuth {
                 )
                 session = refreshed.copy(activeClinicId = cached.activeClinicId)
             }
-            val verified = loadAuthorizedAccess(context, session)
+            val verified = loadAuthorizedAccess(session, deviceId, deviceLabel)
             store.save(verified)
             Pair(verified, false)
         } catch (denied: AuthDeniedException) {
@@ -538,10 +546,79 @@ private object SupabaseMultiRoleAuth {
         }
     }
 
+    fun refreshAuthorizedAccess(base: SupabaseSession, deviceId: String, deviceLabel: String): SupabaseSession =
+        loadAuthorizedAccess(base, deviceId, deviceLabel)
+
+    private val cloudRefreshLock = Any()
+
+    /**
+     * Refreshes and persists the Supabase session before cloud sync retries.
+     * Clinic membership and device binding are revalidated with the new JWT.
+     */
+    fun refreshForCloudSync(context: Context, base: SupabaseSession): SupabaseSession =
+        synchronized(cloudRefreshLock) {
+            val active = ActiveCloudSession.current
+            if (active != null && active.userId != base.userId) {
+                throw AuthDeniedException("The signed-in account changed. Please retry synchronization.")
+            }
+            val source = active?.takeIf { it.userId == base.userId } ?: base
+            try {
+                val refreshed = parseTokenResponse(
+                    JSONObject(
+                        request(
+                            "/auth/v1/token?grant_type=refresh_token",
+                            "POST",
+                            body = JSONObject().put("refresh_token", source.refreshToken)
+                        )
+                    ),
+                    fallbackUserId = source.userId,
+                    fallbackEmail = source.email
+                ).copy(
+                    isOwner = source.isOwner,
+                    activeClinicId = source.activeClinicId,
+                    clinics = source.clinics
+                )
+                val authorized = loadAuthorizedAccess(
+                    refreshed,
+                    ClinicDeviceIdentity.id(),
+                    ClinicDeviceIdentity.label()
+                )
+                EncryptedSessionStore(context.applicationContext).save(authorized)
+                ActiveCloudSession.current = authorized
+                authorized
+            } catch (denied: AuthDeniedException) {
+                throw IllegalStateException(
+                    "Your cloud session expired and could not be renewed. Please sign in again. Your local data is preserved.",
+                    denied
+                )
+            }
+        }
+
     fun signOutServerSide(accessToken: String?) {
         if (accessToken.isNullOrBlank()) return
-        runCatching { request("/auth/v1/logout", "POST", accessToken) }
+        val securedLogout = runCatching {
+            request("/functions/v1/end-device-session", "POST", accessToken, JSONObject())
+        }
+        if (securedLogout.isFailure) {
+            runCatching { request("/auth/v1/logout?scope=local", "POST", accessToken) }
+        }
     }
+}
+
+internal fun refreshOwnerSessionAfterClinicChange(
+    context: Context,
+    preferredClinicId: String? = null
+): SupabaseSession {
+    val current = ActiveCloudSession.current ?: throw IllegalStateException("Sign in as the application owner first.")
+    require(current.isOwner) { "Only the application owner can create clinics." }
+    val refreshed = SupabaseMultiRoleAuth.refreshAuthorizedAccess(
+        current.copy(activeClinicId = preferredClinicId ?: current.activeClinicId),
+        ClinicDeviceIdentity.id(),
+        ClinicDeviceIdentity.label()
+    )
+    ActiveCloudSession.current = refreshed
+    EncryptedSessionStore(context).save(refreshed)
+    return refreshed
 }
 
 @Composable
@@ -551,15 +628,20 @@ internal fun ClinicApp() {
     val scope = rememberCoroutineScope()
     var appLanguage by remember { mutableStateOf(CurrentAppLanguage.load(context)) }
     var session by remember { mutableStateOf<SupabaseSession?>(null) }
+    var savedAccounts by remember { mutableStateOf<List<SupabaseSession>>(emptyList()) }
     var offlineMode by remember { mutableStateOf(false) }
     var checkingSession by remember { mutableStateOf(true) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var registeringClinic by remember { mutableStateOf(false) }
+    var newClinicName by remember { mutableStateOf("") }
+    var managerFullName by remember { mutableStateOf("") }
+    var managerPhone by remember { mutableStateOf("") }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var infoMessage by remember { mutableStateOf<String?>(null) }
-    var showCreateClinicDialog by remember { mutableStateOf(false) }
 
     val direction = if (appLanguage == AppLanguage.ENGLISH) {
         androidx.compose.ui.unit.LayoutDirection.Ltr
@@ -569,8 +651,11 @@ internal fun ClinicApp() {
 
     LaunchedEffect(Unit) {
         val restored = withContext(Dispatchers.IO) {
-            runCatching { SupabaseMultiRoleAuth.restoreOrRefresh(context, store) }
+            runCatching {
+                SupabaseMultiRoleAuth.restoreOrRefresh(store, ClinicDeviceIdentity.id(), ClinicDeviceIdentity.label())
+            }
         }
+        savedAccounts = store.savedSessions()
         restored.onSuccess { (loaded, isOffline) ->
             session = loaded
             offlineMode = isOffline
@@ -578,6 +663,7 @@ internal fun ClinicApp() {
         }.onFailure {
             store.clear()
             session = null
+            savedAccounts = store.savedSessions()
             ActiveCloudSession.current = null
             errorMessage = it.localizedMessage ?: "Your session expired. Please sign in again."
         }
@@ -627,7 +713,7 @@ internal fun ClinicApp() {
                                 modifier = Modifier.size(18.dp)
                             )
                             val label = if (activeSession.isReadOnly) {
-                                L("Read-only mode: all clinic data is safely retained. Renew or extend access to sync new changes.")
+                                L("Read-only plan: renew subscription to sync new changes.")
                             } else {
                                 L("Offline mode · Using verified encrypted session")
                             }
@@ -640,12 +726,25 @@ internal fun ClinicApp() {
                         }
                     }
                     ClinicAppContent(
+                        onSwitchAccount = {
+                            store.clear()
+                            savedAccounts = store.savedSessions()
+                            session = null
+                            offlineMode = false
+                            ActiveCloudSession.current = null
+                            password = ""
+                            confirmPassword = ""
+                            errorMessage = null
+                            infoMessage = null
+                        },
                         onLogout = {
                             val token = activeSession.accessToken
                             scope.launch(Dispatchers.IO) {
                                 SupabaseMultiRoleAuth.signOutServerSide(token)
                             }
                             store.clear()
+                            store.removeSaved(activeSession.userId)
+                            savedAccounts = store.savedSessions()
                             session = null
                             offlineMode = false
                             ActiveCloudSession.current = null
@@ -783,12 +882,86 @@ internal fun ClinicApp() {
                                 CircularProgressIndicator(color = MaterialTheme.colorScheme.secondary)
                                 Spacer(Modifier.height(20.dp))
                             } else {
+                                if (registeringClinic) {
+                                    OutlinedTextField(
+                                        value = newClinicName,
+                                        onValueChange = { newClinicName = it; errorMessage = null },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        label = { Text(L("Clinic name *")) },
+                                        singleLine = true
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    OutlinedTextField(
+                                        value = managerFullName,
+                                        onValueChange = { managerFullName = it; errorMessage = null },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        label = { Text(L("Manager full name *")) },
+                                        singleLine = true
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    OutlinedTextField(
+                                        value = managerPhone,
+                                        onValueChange = { managerPhone = it; errorMessage = null },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        label = { Text(L("Phone (optional)")) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                                if (!registeringClinic && savedAccounts.isNotEmpty()) {
+                                    Text(L("Switch to a saved account"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                    savedAccounts.forEach { saved ->
+                                        val clinicLabel = saved.clinics.firstOrNull()?.name
+                                            ?: if (saved.isOwner) "Owner account" else "Clinic account"
+                                        OutlinedButton(
+                                            onClick = {
+                                                busy = true
+                                                errorMessage = null
+                                                scope.launch {
+                                                    val attempt = withContext(Dispatchers.IO) {
+                                                        runCatching {
+                                                            store.save(saved)
+                                                            SupabaseMultiRoleAuth.restoreOrRefresh(store, ClinicDeviceIdentity.id(), ClinicDeviceIdentity.label())
+                                                        }
+                                                    }
+                                                    attempt.onSuccess { (loaded, isOffline) ->
+                                                        if (loaded != null) {
+                                                            session = loaded
+                                                            offlineMode = isOffline
+                                                            ActiveCloudSession.current = loaded
+                                                            savedAccounts = store.savedSessions()
+                                                            password = ""
+                                                        } else {
+                                                            store.removeSaved(saved.userId)
+                                                            savedAccounts = store.savedSessions()
+                                                            errorMessage = "This saved account needs you to sign in again."
+                                                        }
+                                                    }.onFailure {
+                                                        store.removeSaved(saved.userId)
+                                                        savedAccounts = store.savedSessions()
+                                                        errorMessage = it.localizedMessage ?: "Unable to switch to this account."
+                                                    }
+                                                    busy = false
+                                                }
+                                            },
+                                            enabled = !busy,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("${clinicLabel} · ${saved.email.ifBlank { saved.userId.take(8) }}")
+                                        }
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                }
                                 OutlinedTextField(
                                     value = email,
-                                    onValueChange = { email = it; errorMessage = null },
+                                    onValueChange = { email = it; errorMessage = null; infoMessage = null },
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
-                                    label = { Text(L("Email address")) },
+                                    label = { Text(L(if (registeringClinic) "Email address *" else "Email or phone number")) },
                                     leadingIcon = {
                                         Icon(
                                             Icons.Outlined.Email,
@@ -797,7 +970,7 @@ internal fun ClinicApp() {
                                         )
                                     },
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                    keyboardOptions = KeyboardOptions(keyboardType = if (registeringClinic) KeyboardType.Email else KeyboardType.Text),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = MaterialTheme.colorScheme.secondary,
                                         unfocusedBorderColor = Color(0xFFCAD6E2)
@@ -841,6 +1014,34 @@ internal fun ClinicApp() {
                                         unfocusedBorderColor = Color(0xFFCAD6E2)
                                     )
                                 )
+                                if (registeringClinic) {
+                                    Spacer(Modifier.height(12.dp))
+                                    OutlinedTextField(
+                                        value = confirmPassword,
+                                        onValueChange = { confirmPassword = it; errorMessage = null },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        label = { Text(L("Confirm password *")) },
+                                        singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation()
+                                    )
+                                }
+
+                                infoMessage?.let { msg ->
+                                    Spacer(Modifier.height(14.dp))
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            msg,
+                                            modifier = Modifier.padding(12.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
 
                                 errorMessage?.let { msg ->
                                     Spacer(Modifier.height(14.dp))
@@ -869,56 +1070,76 @@ internal fun ClinicApp() {
                                     }
                                 }
 
-                                infoMessage?.let { msg ->
-                                    Spacer(Modifier.height(14.dp))
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.VerifiedUser,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                msg,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                                            )
-                                        }
-                                    }
+                                val canSubmitAuth = if (registeringClinic) {
+                                    newClinicName.isNotBlank() && managerFullName.isNotBlank() &&
+                                        email.contains("@") && password.length >= 8 &&
+                                        confirmPassword.isNotBlank() && managerPhone.length <= 40
+                                } else {
+                                    email.isNotBlank() && password.isNotBlank()
                                 }
-
                                 Spacer(Modifier.height(20.dp))
                                 Button(
                                     onClick = {
                                         busy = true
                                         errorMessage = null
+                                        infoMessage = null
                                         scope.launch {
-                                            val result = withContext(Dispatchers.IO) {
-                                                runCatching { SupabaseMultiRoleAuth.signIn(context, email, password) }
+                                            if (registeringClinic && password != confirmPassword) {
+                                                errorMessage = lStr("The passwords do not match.")
+                                                busy = false
+                                            } else {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        if (registeringClinic) {
+                                                            SupabaseMultiRoleAuth.registerClinic(
+                                                                clinicName = newClinicName,
+                                                                managerName = managerFullName,
+                                                                email = email,
+                                                                phone = managerPhone,
+                                                                password = password,
+                                                                deviceId = ClinicDeviceIdentity.id(),
+                                                                deviceLabel = ClinicDeviceIdentity.label()
+                                                            )
+                                                        } else {
+                                                            ClinicRegistrationOutcome(
+                                                                session = SupabaseMultiRoleAuth.signIn(
+                                                                    email,
+                                                                    password,
+                                                                    ClinicDeviceIdentity.id(),
+                                                                    ClinicDeviceIdentity.label()
+                                                                ),
+                                                                requiresEmailConfirmation = false
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                result.onSuccess { outcome ->
+                                                    val verified = outcome.session
+                                                    if (verified != null) {
+                                                        store.save(verified)
+                                                        savedAccounts = store.savedSessions()
+                                                        session = verified
+                                                        offlineMode = false
+                                                        ActiveCloudSession.current = verified
+                                                        password = ""
+                                                        confirmPassword = ""
+                                                        infoMessage = null
+                                                    } else {
+                                                        email = email.trim()
+                                                        password = ""
+                                                        confirmPassword = ""
+                                                        registeringClinic = false
+                                                        infoMessage = lStr("Check your email and confirm your address. Then sign in with your email and password to finish setting up your clinic and Manager account.")
+                                                    }
+                                                }.onFailure {
+                                                    errorMessage = it.localizedMessage
+                                                        ?: if (registeringClinic) "Clinic registration failed. Please try again." else "Sign-in failed. Check your connection and credentials."
+                                                }
+                                                busy = false
                                             }
-                                            result.onSuccess { verified ->
-                                                store.save(verified)
-                                                session = verified
-                                                offlineMode = false
-                                                ActiveCloudSession.current = verified
-                                                password = ""
-                                            }.onFailure {
-                                                errorMessage = it.localizedMessage
-                                                    ?: "Sign-in failed. Check your connection and credentials."
-                                            }
-                                            busy = false
                                         }
                                     },
-                                    enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+                                    enabled = !busy && canSubmitAuth,
                                     shape = RoundedCornerShape(16.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ClinicTeal,
@@ -938,39 +1159,29 @@ internal fun ClinicApp() {
                                         )
                                     } else {
                                         Text(
-                                            L("Sign in securely"),
+                                            L(if (registeringClinic) "Create clinic & Manager account" else "Sign in securely"),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(12.dp))
-                                OutlinedButton(
+                                Spacer(Modifier.height(10.dp))
+                                TextButton(
                                     onClick = {
-                                        infoMessage = null
+                                        registeringClinic = !registeringClinic
                                         errorMessage = null
-                                        showCreateClinicDialog = true
+                                        infoMessage = null
+                                        password = ""
+                                        confirmPassword = ""
                                     },
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 50.dp)
-                                        .testTag("open_customer_register_clinic_button")
+                                    modifier = Modifier.heightIn(min = 44.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Outlined.AddBusiness,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
                                     Text(
-                                        L("Create your clinic (14-day trial)"),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        L(if (registeringClinic) "Back to sign in" else "Register a new clinic"),
+                                        color = MaterialTheme.colorScheme.secondary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                Spacer(Modifier.height(6.dp))
                                 val incomingToken by PendingInviteBridge.token.collectAsState()
                                 var showInviteDialog by remember { mutableStateOf(false) }
                                 LaunchedEffect(incomingToken) {
@@ -991,27 +1202,6 @@ internal fun ClinicApp() {
                                         L("Join clinic with invite link"),
                                         color = MaterialTheme.colorScheme.secondary,
                                         fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                if (showCreateClinicDialog) {
-                                    CustomerClinicRegistrationDialog(
-                                        onDismiss = { showCreateClinicDialog = false },
-                                        onSignedIn = { verified ->
-                                            showCreateClinicDialog = false
-                                            store.save(verified)
-                                            session = verified
-                                            offlineMode = false
-                                            ActiveCloudSession.current = verified
-                                            password = ""
-                                            errorMessage = null
-                                            infoMessage = null
-                                        },
-                                        onNeedsConfirmation = { registeredEmail, clinicName ->
-                                            showCreateClinicDialog = false
-                                            email = registeredEmail
-                                            errorMessage = null
-                                            infoMessage = "$clinicName: ${lStr("Account created. Confirm your email address, then sign in to start your 14-day trial.")}"
-                                        }
                                     )
                                 }
                                 if (showInviteDialog) {
@@ -1050,7 +1240,7 @@ internal fun ClinicApp() {
                                 .size(16.dp)
                         )
                         Text(
-                            L("Offline-ready clinic workspace. Start a new clinic with a 14-day trial or sign in with your invited account. Data is safely retained after expiry."),
+                            L("Register a new customer clinic and start a 14-day trial, or join an existing clinic using a single-use invitation link. Google Drive backup can use a separate Google account."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Start
