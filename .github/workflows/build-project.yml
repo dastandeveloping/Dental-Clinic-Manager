@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - dental-clinics-online-offline
+      - ai-studio-12.78mb-baseline-development
 
 permissions:
   contents: read
