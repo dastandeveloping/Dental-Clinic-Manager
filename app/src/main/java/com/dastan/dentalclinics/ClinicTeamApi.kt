@@ -48,44 +48,11 @@ internal data class TeamSnapshot(
     val joinRequests: List<JoinRequestRecord>
 )
 
-internal data class DeviceTransferRequest(
-    val userId: String,
-    val fullName: String,
-    val email: String,
-    val clinicNames: List<String>,
-    val currentDeviceLabel: String,
-    val pendingDeviceLabel: String,
-    val requestedAt: String
-)
-
 internal data class InviteLinkResult(
     val token: String,
     val appLink: String,
     val webLink: String
 )
-
-internal data class DirectDentistCredentials(
-    val fullName: String,
-    val phone: String,
-    val loginIdentifier: String,
-    val temporaryPassword: String
-)
-
-internal fun normalizePhoneForAuth(raw: String): String {
-    val cleaned = raw.trim().replace(Regex("[\\s().-]"), "")
-    val digits = cleaned.filter { it.isDigit() }
-    val e164 = when {
-        cleaned.startsWith("+") -> "+$digits"
-        digits.startsWith("00964") -> "+${digits.drop(2)}"
-        digits.startsWith("964") -> "+$digits"
-        digits.startsWith("0") -> "+964${digits.drop(1)}"
-        else -> throw IllegalArgumentException("Enter an Iraqi phone number beginning with 07 or an international number beginning with +.")
-    }
-    require(Regex("^\\+[1-9][0-9]{7,14}$").matches(e164)) {
-        "Enter a valid phone number including its country code."
-    }
-    return e164
-}
 
 internal object ClinicTeamApi {
     const val WEB_PORTAL_BASE = "https://dastandeveloping.github.io/Dental-Clinic-Manager/"
@@ -226,36 +193,6 @@ internal object ClinicTeamApi {
         return TeamSnapshot(members = members, invitations = invitations, joinRequests = requests)
     }
 
-    fun addDentistDirect(
-        session: SupabaseSession,
-        clinicId: String,
-        fullName: String,
-        phone: String,
-        email: String,
-        specialty: String
-    ): DirectDentistCredentials {
-        val normalizedPhone = normalizePhoneForAuth(phone)
-        val payload = JSONObject()
-            .put("clinic_id", clinicId)
-            .put("full_name", fullName.trim())
-            .put("phone", normalizedPhone)
-            .put("email", email.trim().lowercase())
-            .put("specialty", specialty.trim())
-        val response = JSONObject(
-            execute("/functions/v1/add-clinic-dentist", "POST", session.accessToken, payload)
-        )
-        val error = response.optString("error")
-        if (error.isNotBlank()) throw IllegalStateException(error)
-        val password = response.optString("temporary_password")
-        if (password.isBlank()) throw IllegalStateException("The account was created without returning its one-time password. Contact the application owner.")
-        return DirectDentistCredentials(
-            fullName = fullName.trim(),
-            phone = response.optString("phone", normalizedPhone),
-            loginIdentifier = response.optString("login_identifier", normalizedPhone),
-            temporaryPassword = password
-        )
-    }
-
     fun sendDirectInvite(
         session: SupabaseSession,
         clinicId: String,
@@ -272,6 +209,8 @@ internal object ClinicTeamApi {
             .put("email", email.trim().lowercase())
             .put("phone", phone.trim())
             .put("specialty", specialty.trim())
+            .put("device_id", ClinicDeviceIdentity.id())
+            .put("device_label", ClinicDeviceIdentity.label())
         val res = JSONObject(
             execute("/functions/v1/invite-clinic-member", "POST", session.accessToken, payload)
         )
@@ -282,10 +221,18 @@ internal object ClinicTeamApi {
     fun createInviteLink(
         session: SupabaseSession,
         clinicId: String,
+        fullName: String,
+        email: String,
+        phone: String = "",
+        specialty: String = "",
         expiresHours: Int = 72
     ): InviteLinkResult {
         val payload = JSONObject()
             .put("clinic_id", clinicId)
+            .put("full_name", fullName.trim())
+            .put("email", email.trim().lowercase())
+            .put("phone", phone.trim())
+            .put("specialty", specialty.trim())
             .put("expires_hours", expiresHours)
         val res = JSONObject(
             execute("/functions/v1/create-invitation-link", "POST", session.accessToken, payload)
@@ -311,9 +258,7 @@ internal object ClinicTeamApi {
         email: String,
         password: String,
         phone: String = "",
-        specialty: String = "",
-        deviceId: String,
-        deviceLabel: String
+        specialty: String = ""
     ) {
         if (!SupabaseConfig.isConfigured) {
             throw IllegalStateException("Supabase is not configured.")
@@ -325,19 +270,12 @@ internal object ClinicTeamApi {
             .put("password", password)
             .put("phone", phone.trim())
             .put("specialty", specialty.trim())
-            .put("device_id", deviceId.trim().lowercase())
-            .put("device_label", deviceLabel.trim().take(120))
-        val response = JSONObject(
-            execute(
-                path = "/functions/v1/accept-invitation",
-                method = "POST",
-                accessToken = SupabaseConfig.PUBLISHABLE_KEY,
-                body = payload
-            )
+        execute(
+            path = "/functions/v1/accept-invitation",
+            method = "POST",
+            accessToken = SupabaseConfig.PUBLISHABLE_KEY,
+            body = payload
         )
-        if (!response.optBoolean("accepted", false)) {
-            throw IllegalStateException(response.optString("message").ifBlank { "Invitation was not accepted." })
-        }
     }
 
     fun updateMemberProfile(
@@ -371,89 +309,6 @@ internal object ClinicTeamApi {
             .put("p_approve", approve)
             .put("p_decision_note", if (approve) "Approved in Android app" else "Rejected in Android app")
         execute("/rest/v1/rpc/review_clinic_join_request", "POST", session.accessToken, payload)
-    }
-
-
-    fun updateOwnerClinicName(session: SupabaseSession, clinicId: String, clinicName: String) {
-        require(session.isOwner) { "Only the application owner can rename clinics." }
-        val name = clinicName.trim()
-        require(name.isNotBlank() && name.length <= 160) { "Enter a clinic name (1–160 characters)." }
-        val encodedId = URLEncoder.encode(clinicId, "UTF-8")
-        val payload = JSONObject().put("name", name)
-        execute(
-            "/rest/v1/clinics?id=eq.$encodedId",
-            "PATCH",
-            session.accessToken,
-            payload
-        )
-    }
-
-    fun createOwnerClinic(session: SupabaseSession, clinicName: String): String {
-        val name = clinicName.trim()
-        require(session.isOwner) { "Only the application owner can create clinics." }
-        require(name.isNotBlank() && name.length <= 160) { "Enter a clinic name (1–160 characters)." }
-        val payload = JSONObject()
-            .put("p_name", name)
-            .put("p_manager_user_id", session.userId)
-            .put("p_full_name", "Application Owner")
-            .put("p_email", session.email)
-            .put("p_phone", "")
-            .put("p_specialty", "Owner")
-        val raw = execute("/rest/v1/rpc/create_clinic_for_owner", "POST", session.accessToken, payload).trim()
-        val id = raw.trim('"')
-        if (!id.matches(Regex("[0-9a-fA-F-]{36}"))) {
-            throw IllegalStateException("The clinic was created but Supabase did not return a valid clinic ID.")
-        }
-        return id
-    }
-
-    fun fetchPendingDeviceTransfers(session: SupabaseSession): List<DeviceTransferRequest> {
-        require(session.isOwner) { "Only the application owner can view device-change requests." }
-        val response = JSONObject(
-            execute(
-                "/functions/v1/owner-manage-device-transfers",
-                "POST",
-                session.accessToken,
-                JSONObject().put("action", "list")
-            )
-        )
-        val rows = response.optJSONArray("requests") ?: JSONArray()
-        return buildList {
-            for (i in 0 until rows.length()) {
-                val item = rows.optJSONObject(i) ?: continue
-                val names = item.optJSONArray("clinic_names") ?: JSONArray()
-                add(
-                    DeviceTransferRequest(
-                        userId = item.optString("user_id"),
-                        fullName = item.optString("full_name", "Dentist"),
-                        email = item.optString("email"),
-                        clinicNames = buildList {
-                            for (j in 0 until names.length()) {
-                                names.optString(j).takeIf { it.isNotBlank() }?.let(::add)
-                            }
-                        },
-                        currentDeviceLabel = item.optString("current_device_label"),
-                        pendingDeviceLabel = item.optString("pending_device_label"),
-                        requestedAt = item.optString("pending_requested_at")
-                    )
-                )
-            }
-        }
-    }
-
-    fun approveDeviceTransfer(session: SupabaseSession, userId: String) {
-        require(session.isOwner) { "Only the application owner can approve device changes." }
-        val response = JSONObject(
-            execute(
-                "/functions/v1/owner-manage-device-transfers",
-                "POST",
-                session.accessToken,
-                JSONObject().put("action", "approve").put("user_id", userId)
-            )
-        )
-        if (!response.optBoolean("approved", false)) {
-            throw IllegalStateException(response.optString("error").ifBlank { "Could not approve device transfer." })
-        }
     }
 
     fun setMemberActive(session: SupabaseSession, membershipId: String, active: Boolean) {

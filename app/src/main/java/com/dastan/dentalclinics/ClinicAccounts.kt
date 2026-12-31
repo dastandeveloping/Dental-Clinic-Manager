@@ -19,12 +19,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddBusiness
+import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -144,8 +150,8 @@ internal fun ClinicSetupPage(
 internal fun ClinicAccountsPage(
     prefs: SharedPreferences,
     sessionVersion: Int = 0,
-    onOpenTeam: () -> Unit = {},
-    onSessionChanged: () -> Unit = {}
+    onSessionChanged: () -> Unit = {},
+    onOpenTeam: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,7 +162,11 @@ internal fun ClinicAccountsPage(
     var members by remember { mutableStateOf<List<TeamMemberRecord>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var ownerStatusMessage by remember { mutableStateOf<String?>(null) }
     var editingMember by remember { mutableStateOf<TeamMemberRecord?>(null) }
+    var showCreateClinicDialog by remember { mutableStateOf(false) }
+    var createClinicInitialCategory by remember { mutableStateOf(ClinicCategory.OWNER_OWNED) }
+    var editingClinicAccess by remember { mutableStateOf<AuthorizedClinic?>(null) }
     var avatarRefresh by remember { mutableIntStateOf(0) }
 
     fun loadMembers() {
@@ -219,18 +229,6 @@ internal fun ClinicAccountsPage(
             }
         }
 
-        session?.takeIf { it.isOwner }?.let { ownerSession ->
-            OwnerClinicManagementPanel(
-                session = ownerSession,
-                onSessionChanged = onSessionChanged
-            )
-            OwnerAccessManagementPanel(session = ownerSession)
-            OwnerDeviceTransferPanel(
-                session = ownerSession,
-                sessionVersion = sessionVersion
-            )
-        }
-
         // Cloud verification badge
         Surface(
             color = if (activeClinic != null) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -260,7 +258,199 @@ internal fun ClinicAccountsPage(
             }
         }
 
+        if (session?.isOwner == true) {
+            val myClinics = session.clinics.filter { it.isOwnerClinic }
+            val customerClinics = session.clinics.filterNot { it.isOwnerClinic }
+
+            ownerStatusMessage?.let { msg ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        msg,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+
+            // Card 1: Owner's own clinics (permanent free access, unlimited dentists)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.2.dp, ClinicTeal.copy(alpha = 0.5f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Verified,
+                                    contentDescription = null,
+                                    tint = ClinicTeal,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    L("Platform Owner"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ClinicTeal
+                                )
+                            }
+                            Text(
+                                L("My Clinics (Permanent)"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                createClinicInitialCategory = ClinicCategory.OWNER_OWNED
+                                showCreateClinicDialog = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("accounts_add_my_clinic_button")
+                        ) {
+                            Icon(Icons.Outlined.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L("My Clinic"), fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+
+                    Text(
+                        L("Your own dental clinics. Permanent free access, never expire, and include unlimited dentists."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (myClinics.isEmpty()) {
+                        Text(
+                            L("No personal clinics marked yet. Tap Add New Clinic → My Clinic, or tap settings on an existing clinic to mark it as yours."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        myClinics.forEach { clinic ->
+                            OwnerClinicCardRow(
+                                clinic = clinic,
+                                isCurrent = clinic.id == activeClinic?.id,
+                                onEdit = { editingClinicAccess = clinic },
+                                onSwitch = {
+                                    persistActiveClinicSelection(context, clinic.id)
+                                    ownerStatusMessage = "${lStr("Switched to")} ${clinic.name}"
+                                    onSessionChanged()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Card 2: External customer clinics (future buyers who purchase or trial the app)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                L("App buyers & trials"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                L("Customer Clinics"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                createClinicInitialCategory = ClinicCategory.CUSTOMER
+                                showCreateClinicDialog = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("accounts_add_clinic_button")
+                        ) {
+                            Icon(Icons.Outlined.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L("Add New Clinic"), fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+
+                    Text(
+                        L("External clinics that buy or try DentalClinics. 14-day trial by default, custom duration or unlimited, 1 clinic per buyer, extra dentists for an additional fee. Expired clinics keep all data."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (customerClinics.isEmpty()) {
+                        Text(
+                            L("No customer clinics yet. Create one when a new buyer purchases or tries the app."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        customerClinics.forEach { clinic ->
+                            OwnerClinicCardRow(
+                                clinic = clinic,
+                                isCurrent = clinic.id == activeClinic?.id,
+                                onEdit = { editingClinicAccess = clinic },
+                                onSwitch = {
+                                    persistActiveClinicSelection(context, clinic.id)
+                                    ownerStatusMessage = "${lStr("Switched to")} ${clinic.name}"
+                                    onSessionChanged()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (activeClinic != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ClinicAccessBadge(activeClinic)
+                DentistSeatBadge(activeClinic)
+            }
             FilledTonalButton(
                 onClick = onOpenTeam,
                 shape = RoundedCornerShape(14.dp),
@@ -406,343 +596,169 @@ internal fun ClinicAccountsPage(
             }
         )
     }
+
+    if (showCreateClinicDialog && session != null) {
+        OwnerCreateClinicDialog(
+            session = session,
+            initialCategory = createClinicInitialCategory,
+            onDismiss = { showCreateClinicDialog = false },
+            onCreated = { created ->
+                showCreateClinicDialog = false
+                ownerStatusMessage = buildString {
+                    append("${created.clinic.name} — ${lStr("Clinic created.")}")
+                    if (created.inviteSent) {
+                        append(" ${lStr("Manager invitation sent.")}")
+                    } else if (created.note.isNotBlank()) {
+                        append(" ${created.note}")
+                    }
+                }
+                onSessionChanged()
+            }
+        )
+    }
+
+    editingClinicAccess?.let { target ->
+        if (session != null) {
+            OwnerEditClinicAccessDialog(
+                clinic = target,
+                session = session,
+                onDismiss = { editingClinicAccess = null },
+                onUpdated = { updated ->
+                    editingClinicAccess = null
+                    ownerStatusMessage = when {
+                        updated.isOwnerClinic -> "${updated.name}: ${lStr("Moved to My Clinics (Permanent access).")}"
+                        isAccessReadOnly(updated.effectiveAccess()) -> "${updated.name}: ${lStr("Marked expired. All clinic data is retained.")}"
+                        else -> "${updated.name}: ${lStr("Clinic access updated.")}"
+                    }
+                    onSessionChanged()
+                }
+            )
+        }
+    }
 }
 
-
 @Composable
-private fun OwnerClinicManagementPanel(
-    session: SupabaseSession,
-    onSessionChanged: () -> Unit
+private fun OwnerClinicCardRow(
+    clinic: AuthorizedClinic,
+    isCurrent: Boolean,
+    onEdit: () -> Unit,
+    onSwitch: () -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var showForm by remember { mutableStateOf(false) }
-    var clinicName by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<String?>(null) }
-    var feedbackIsError by remember { mutableStateOf(false) }
-    var editingClinicId by remember { mutableStateOf<String?>(null) }
-    var editingClinicName by remember { mutableStateOf("") }
-    var renameBusy by remember { mutableStateOf(false) }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val feeLabel = formatExtraSeatFee(clinic.extraSeatFeeAmount, clinic.extraSeatFeeCurrency)
+    Surface(
+        color = when {
+            isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            clinic.isOwnerClinic -> ClinicTeal.copy(alpha = 0.08f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        },
+        border = when {
+            isCurrent -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+            clinic.isOwnerClinic -> BorderStroke(1.dp, ClinicTeal.copy(alpha = 0.35f))
+            else -> null
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(L("My Clinics"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        L("Create and manage your own clinics without customer trial or subscription limits."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    session.clinics.size.toString(),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                Icon(
+                    Icons.Outlined.Business,
+                    contentDescription = null,
+                    tint = if (clinic.isOwnerClinic) ClinicTeal else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
-            }
-
-            session.clinics.forEach { clinic ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        clinic.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(clinic.name, fontWeight = FontWeight.SemiBold)
-                            val clinicAccessLabel = when (clinic.accessType) {
-                                "OWNER_UNLIMITED" -> L("Permanent owner clinic")
-                                "OWNER_CUSTOM" -> L("Owner-managed special access")
-                                else -> L("Customer clinic")
-                            }
-                            Text(
-                                clinicAccessLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                        if (clinic.id == session.activeClinic?.id) {
-                            Text(
-                                L("Current"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                editingClinicId = clinic.id
-                                editingClinicName = clinic.name
-                                feedback = null
-                            }
-                        ) {
-                            Icon(
-                                Icons.Outlined.Edit,
-                                contentDescription = L("Rename clinic"),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        ClinicAccessBadge(clinic)
+                        DentistSeatBadge(clinic)
                     }
-                }
-                if (editingClinicId == clinic.id) {
-                    OutlinedTextField(
-                        value = editingClinicName,
-                        onValueChange = { editingClinicName = it.take(160) },
-                        label = { Text(L("Clinic name")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { editingClinicId = null; editingClinicName = "" },
-                            enabled = !renameBusy,
-                            modifier = Modifier.weight(1f)
-                        ) { Text(L("Cancel")) }
-                        Button(
-                            onClick = {
-                                renameBusy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            ClinicTeamApi.updateOwnerClinicName(session, clinic.id, editingClinicName)
-                                            refreshOwnerSessionAfterClinicChange(context, session.activeClinicId)
-                                        }
-                                    }
-                                    result.onSuccess {
-                                        editingClinicId = null
-                                        editingClinicName = ""
-                                        feedbackIsError = false
-                                        feedback = lStr("Clinic name updated.")
-                                        onSessionChanged()
-                                    }.onFailure {
-                                        feedbackIsError = true
-                                        feedback = it.localizedMessage ?: lStr("Could not rename clinic.")
-                                    }
-                                    renameBusy = false
-                                }
-                            },
-                            enabled = !renameBusy && editingClinicName.isNotBlank(),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (renameBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else Text(L("Save name"))
-                        }
-                    }
-                }
-            }
-
-            if (showForm) {
-                OutlinedTextField(
-                    value = clinicName,
-                    onValueChange = { clinicName = it.take(160); feedback = null },
-                    label = { Text(L("New clinic name")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { showForm = false; clinicName = ""; feedback = null },
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f)
-                    ) { Text(L("Cancel")) }
-                    Button(
-                        onClick = {
-                            if (clinicName.isBlank()) {
-                                feedbackIsError = true
-                                feedback = lStr("Enter a clinic name.")
-                            } else {
-                                busy = true
-                                feedback = null
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val id = ClinicTeamApi.createOwnerClinic(session, clinicName)
-                                            refreshOwnerSessionAfterClinicChange(context, id)
-                                            id
-                                        }
-                                    }
-                                    result.onSuccess {
-                                        clinicName = ""
-                                        showForm = false
-                                        feedbackIsError = false
-                                        feedback = lStr("Clinic created successfully.")
-                                        onSessionChanged()
-                                    }.onFailure {
-                                        feedbackIsError = true
-                                        feedback = it.localizedMessage ?: lStr("Could not create clinic.")
-                                    }
-                                    busy = false
-                                }
-                            }
-                        },
-                        enabled = !busy && clinicName.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Text(L("Create Clinic"))
-                    }
-                }
-            } else {
-                Button(
-                    onClick = { showForm = true; feedback = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy
-                ) { Text(L("+ Create New Clinic")) }
-            }
-
-            feedback?.let {
-                Text(
-                    it,
-                    color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OwnerDeviceTransferPanel(
-    session: SupabaseSession,
-    sessionVersion: Int
-) {
-    val scope = rememberCoroutineScope()
-    var requests by remember { mutableStateOf<List<DeviceTransferRequest>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var busyUserId by remember { mutableStateOf<String?>(null) }
-    var feedback by remember { mutableStateOf<String?>(null) }
-    var feedbackIsError by remember { mutableStateOf(false) }
-
-    fun loadRequests() {
-        loading = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { ClinicTeamApi.fetchPendingDeviceTransfers(session) }
-            }
-            result.onSuccess {
-                requests = it
-                feedback = null
-            }.onFailure {
-                feedbackIsError = true
-                feedback = it.localizedMessage ?: lStr("Could not load device-change requests.")
-            }
-            loading = false
-        }
-    }
-
-    LaunchedEffect(session.userId, sessionVersion) {
-        loadRequests()
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(L("Device Change Requests"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        L("Approve a dentist's new phone here. Their previous phone will be blocked."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = { loadRequests() }, enabled = !loading) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = L("Refresh"))
-                }
-            }
-            if (loading && requests.isEmpty()) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            } else if (requests.isEmpty()) {
-                Text(
-                    L("No pending device-change requests."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                requests.forEach { request ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(request.fullName, fontWeight = FontWeight.SemiBold)
-                            if (request.email.isNotBlank()) {
-                                Text(request.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (request.clinicNames.isNotEmpty()) {
-                                Text(
-                                    request.clinicNames.joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
+                    if (!clinic.isOwnerClinic) {
+                        val exp = formatExpiryDate(clinic.expiresAtMillis)
+                        if ((!clinic.isUnlimited && exp.isNotBlank()) || feeLabel.isNotBlank()) {
                             Text(
-                                "${request.currentDeviceLabel.ifBlank { lStr("Current phone") }}  →  ${request.pendingDeviceLabel.ifBlank { lStr("New phone") }}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Button(
-                                onClick = {
-                                    busyUserId = request.userId
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching { ClinicTeamApi.approveDeviceTransfer(session, request.userId) }
-                                        }
-                                        result.onSuccess {
-                                            feedbackIsError = false
-                                            feedback = "${request.fullName}: ${lStr("new phone approved")}."
-                                            loadRequests()
-                                        }.onFailure {
-                                            feedbackIsError = true
-                                            feedback = it.localizedMessage ?: lStr("Could not approve device change.")
-                                        }
-                                        busyUserId = null
+                                buildString {
+                                    if (!clinic.isUnlimited && exp.isNotBlank()) append(exp)
+                                    if (feeLabel.isNotBlank()) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append("${L("Extra dentist fee")}: $feeLabel")
                                     }
                                 },
-                                enabled = busyUserId == null,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (busyUserId == request.userId) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                else Text(L("Approve New Phone"))
-                            }
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("edit_clinic_access_${clinic.id}")
+                ) {
+                    Icon(
+                        Icons.Outlined.Settings,
+                        contentDescription = L("Manage clinic access"),
+                        tint = if (clinic.isOwnerClinic) ClinicTeal else MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            feedback?.let {
-                Text(
-                    it,
-                    color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
-                    style = MaterialTheme.typography.bodySmall
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                if (isCurrent) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = ClinicTeal.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = ClinicTeal,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                L("Current clinic"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ClinicTeal
+                            )
+                        }
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onSwitch,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("switch_to_clinic_${clinic.id}")
+                    ) {
+                        Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(L("Switch to this clinic"), fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
             }
         }
     }
