@@ -387,7 +387,10 @@ private object SupabaseMultiRoleAuth {
         if (authenticatedId.isBlank() || !authenticatedId.equals(base.userId, ignoreCase = true)) {
             throw AuthDeniedException("The Supabase session identity could not be verified.")
         }
-        request("/functions/v1/complete-clinic-registration", "POST", base.accessToken, JSONObject())
+        val userMetadata = user.optJSONObject("user_metadata")
+        if (userMetadata?.optBoolean("dentalclinics_clinic_registration_pending", false) == true) {
+            request("/functions/v1/complete-clinic-registration", "POST", base.accessToken, JSONObject())
+        }
         val deviceCheck = JSONObject()
             .put("device_id", ClinicDeviceIdentity.id())
             .put("device_label", ClinicDeviceIdentity.label())
