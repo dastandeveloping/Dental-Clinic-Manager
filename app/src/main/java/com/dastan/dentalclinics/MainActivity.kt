@@ -486,6 +486,7 @@ internal fun ClinicAppContent(
             showInvoiceDialog -> showInvoiceDialog = false
             showInvoiceServiceDialog -> showInvoiceServiceDialog = false
             paymentInvoice != null -> paymentInvoice = null
+            screen == "patientDetail" -> vm.closePatient()
             screen == "team" || screen == "backup" || screen == "reports" || screen == "settings" -> setScreen("more")
             screen != "home" -> setScreen("home")
             else -> showExitDialog = true
@@ -765,7 +766,7 @@ internal fun ClinicAppContent(
                                 },
                                 treatments = treatments.filter { it.patientName == patient.name },
                                 attachments = patientAttachments.filter { it.patientCode == patient.code },
-                                onBack = { setScreen("patients") },
+                                onBack = { vm.closePatient() },
                                 onEditPatient = { showEditPatientDialog = true },
                                 onCreateInvoice = { showInvoiceDialog = true },
                                 onRecordInvoicePayment = { paymentInvoice = it },
