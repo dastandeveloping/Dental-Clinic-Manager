@@ -139,6 +139,7 @@ internal fun ClinicAppContent(
     var showEditPatientDialog by remember { mutableStateOf(false) }
     var patientSaveError by remember { mutableStateOf<String?>(null) }
     var showAppointmentDialog by remember { mutableStateOf(false) }
+    var editingAppointment by remember { mutableStateOf<Appointment?>(null) }
     var showTreatmentDialog by remember { mutableStateOf(false) }
     var showInvoiceDialog by remember { mutableStateOf(false) }
     var paymentInvoice by remember { mutableStateOf<Invoice?>(null) }
@@ -840,6 +841,7 @@ internal fun ClinicAppContent(
                             onToggleSeen = { item -> scope.launch { dao.updateAppointmentSeen(item.id, !item.seen) } },
                             onToggleReminderPaid = { item -> scope.launch { dao.updateAppointmentReminderPaid(item.id, !item.reminderPaid) } },
                             onDelete = { scope.launch { dao.deleteAppointment(it.id); vm.markLocalDataChanged() } },
+                            onEdit = { editingAppointment = it },
                             onOpenPatient = { code ->
                                 patients.firstOrNull { it.code == code }?.let { patient ->
                                     vm.openPatient(patient)
@@ -1083,6 +1085,20 @@ internal fun ClinicAppContent(
             text = { Text(L(errorMessage)) },
             confirmButton = {
                 TextButton(onClick = { patientSaveError = null }) { Text(L("OK")) }
+            }
+        )
+    }
+
+    editingAppointment?.let { appointment ->
+        EditAppointmentDateTimeDialog(
+            appointment = appointment,
+            onDismiss = { editingAppointment = null },
+            onSave = { date, time ->
+                scope.launch {
+                    dao.updateAppointmentDateTime(appointment.id, date, time)
+                    vm.markLocalDataChanged()
+                }
+                editingAppointment = null
             }
         )
     }
@@ -2157,6 +2173,7 @@ private fun AppointmentPage(
     onToggleSeen: (Appointment) -> Unit,
     onToggleReminderPaid: (Appointment) -> Unit,
     onDelete: (Appointment) -> Unit,
+    onEdit: (Appointment) -> Unit,
     onOpenPatient: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -2420,7 +2437,7 @@ private fun AppointmentPage(
                     items(dateAppointments, key = { it.id }) { appointment ->
                         AppointmentCard(
                             appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                            onDelete, onOpenPatient, { item ->
+                            onDelete, onEdit, onOpenPatient, { item ->
                                 messageAppointment = item
                                 messageDraft = appointmentReminderMessage(item.patientName, item.date, item.time, patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En")
                                 dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
@@ -2444,7 +2461,7 @@ private fun AppointmentPage(
                             rowItems.forEach { appointment ->
                                 AppointmentCard(
                                     appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                                    onDelete, onOpenPatient, { item ->
+                                    onDelete, onEdit, onOpenPatient, { item ->
                                         messageAppointment = item
                                         messageDraft = appointmentReminderMessage(item.patientName, item.date, item.time, patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En")
                                         dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
@@ -2463,7 +2480,7 @@ private fun AppointmentPage(
                     items(dateAppointments, key = { it.id }) { appointment ->
                         AppointmentCard(
                             appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                            onDelete, onOpenPatient, { item ->
+                            onDelete, onEdit, onOpenPatient, { item ->
                                 messageAppointment = item
                                 messageDraft = appointmentReminderMessage(item.patientName, item.date, item.time, patients.firstOrNull { it.code == item.patientCode }?.preferredLanguage ?: "En")
                                 dentistWhatsApp = messagePrefs.getString("dentist_whatsapp", "") ?: ""
@@ -2675,6 +2692,7 @@ private fun AppointmentCard(
     onToggleSeen: (Appointment) -> Unit,
     onToggleReminderPaid: (Appointment) -> Unit,
     onDelete: (Appointment) -> Unit,
+    onEdit: (Appointment) -> Unit,
     onOpenPatient: (String) -> Unit,
     onMessage: (Appointment) -> Unit,
     modifier: Modifier = Modifier
@@ -2773,6 +2791,7 @@ private fun AppointmentCard(
                 OutlinedButton(onClick = { onMessage(appointment) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
                     Text(L("✉ Message"), maxLines = 1)
                 }
+                TextButton(onClick = { onEdit(appointment) }) { Text(L("Edit")) }
                 if (appointment.status != "Completed") {
                     TextButton(onClick = { onComplete(appointment) }) { Text(s("markCompleted")) }
                 }
@@ -3443,6 +3462,32 @@ private fun AppointmentDialog(
             ) { Text(s("save")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(s("cancel")) } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditAppointmentDateTimeDialog(
+    appointment: Appointment,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var date by remember(appointment.id) { mutableStateOf(appointment.date) }
+    var time by remember(appointment.id) { mutableStateOf(appointment.time) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L("Edit appointment date and time")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(appointment.patientName, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                DatePickerField(label = L("Date"), value = date, onValueChange = { date = it })
+                TimePickerField(label = L("Time"), value = time, onValueChange = { time = it })
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = date.isNotBlank() && time.isNotBlank(), onClick = { onSave(date, time) }) { Text(L("Save")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L("Cancel")) } }
     )
 }
 
