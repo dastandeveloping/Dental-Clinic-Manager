@@ -32,7 +32,22 @@ Deno.serve(async (request: Request) => {
 
   const user = authData.user;
   const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
-  if (metadata.dentalclinics_clinic_registration_pending !== true) {
+  const registrationPending = metadata.dentalclinics_clinic_registration_pending === true;
+
+  if (!registrationPending) {
+    const { data: owner, error: ownerError } = await admin.from("app_owners")
+      .select("user_id").eq("user_id", user.id).maybeSingle();
+    if (ownerError) return reply(500, { error: "Could not verify account type" });
+    if (owner) return reply(200, { registered: true, already_completed: true, owner_exempt: true });
+
+    const { data: memberships, error: membershipError } = await admin.from("clinic_memberships")
+      .select("id,clinic_id,role").eq("user_id", user.id).eq("active", true).limit(1);
+    if (membershipError) return reply(500, { error: "Could not verify existing clinic access" });
+    if (memberships?.length) {
+      return reply(200, { registered: true, already_completed: true, existing_membership: true });
+    }
+    return reply(403, { error: "This account has no pending clinic registration or active clinic membership" });
+  }
     return reply(403, { error: "This account has no pending clinic registration" });
   }
 
