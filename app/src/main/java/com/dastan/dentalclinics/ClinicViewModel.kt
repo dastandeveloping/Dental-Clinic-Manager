@@ -17,6 +17,7 @@ internal data class ClinicUiState(
     val currentScreen: String = "home",
     val activeClinicId: String? = null,
     val selectedPatient: Patient? = null,
+    val patientReturnScreen: String = "patients",
     val sessionVersion: Int = 0,
     val showSwitchClinicDialog: Boolean = false,
     val isDarkMode: Boolean = false,
@@ -78,7 +79,19 @@ internal class ClinicViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun openPatient(patient: Patient) {
-        _uiState.update { it.copy(selectedPatient = patient, currentScreen = "patientDetail") }
+        _uiState.update { state ->
+            state.copy(
+                selectedPatient = patient,
+                patientReturnScreen = if (state.currentScreen == "patientDetail") state.patientReturnScreen else state.currentScreen,
+                currentScreen = "patientDetail"
+            )
+        }
+    }
+
+    fun closePatient() {
+        _uiState.update { state ->
+            state.copy(currentScreen = state.patientReturnScreen, selectedPatient = null)
+        }
     }
 
     fun updateSelectedPatient(patient: Patient?) {
