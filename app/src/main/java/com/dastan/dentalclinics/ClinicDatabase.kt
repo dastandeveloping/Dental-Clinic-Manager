@@ -338,6 +338,9 @@ interface ClinicDao {
     @Query("SELECT * FROM treatments ORDER BY id DESC")
     fun treatments(): Flow<List<Treatment>>
 
+    @Query("UPDATE appointments SET date = :newDate, time = :newTime WHERE id = :appointmentId")
+    suspend fun updateAppointmentDateTime(appointmentId: Int, newDate: String, newTime: String)
+
     @Query("UPDATE appointments SET status = :newStatus WHERE id = :appointmentId")
     suspend fun updateAppointmentStatus(appointmentId: Int, newStatus: String)
 
