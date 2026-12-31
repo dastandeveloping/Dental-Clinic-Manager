@@ -932,6 +932,7 @@ internal fun ClinicSwitcherDialog(
     clinics: List<AuthorizedClinic>,
     activeClinicId: String,
     onDismiss: () -> Unit,
+    onAddClinic: (() -> Unit)? = null,
     onSelect: (AuthorizedClinic) -> Unit
 ) {
     AlertDialog(
@@ -968,7 +969,12 @@ internal fun ClinicSwitcherDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(L("Close")) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onAddClinic != null) {
+                    TextButton(onClick = onAddClinic) { Text(L("Add clinic")) }
+                }
+                TextButton(onClick = onDismiss) { Text(L("Close")) }
+            }
         }
     )
 }

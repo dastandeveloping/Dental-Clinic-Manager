@@ -431,7 +431,9 @@ internal fun JoinWithInviteDialog(
                                     email = email,
                                     password = password,
                                     phone = phone,
-                                    specialty = specialty
+                                    specialty = specialty,
+                                    deviceId = ClinicDeviceIdentity.id(),
+                                    deviceLabel = ClinicDeviceIdentity.label()
                                 )
                             }
                         }
