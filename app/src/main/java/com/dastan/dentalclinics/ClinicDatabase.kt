@@ -16,6 +16,20 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
+@Entity(tableName = "clinic_supplies", indices = [Index(value = ["name"])])
+data class ClinicSupply(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val name: String,
+    val category: String = "General",
+    val quantity: Double = 0.0,
+    val unit: String = "pcs",
+    val minimumQuantity: Double = 1.0,
+    val expiryDate: String = "",
+    val supplier: String = "",
+    val note: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "patients", indices = [Index(value = ["code"], unique = true)])
 data class Patient(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -317,6 +331,18 @@ interface ClinicDao {
     @Query("DELETE FROM patient_attachments WHERE id = :itemId")
     suspend fun deleteAttachment(itemId: Int)
 
+    @Query("SELECT * FROM clinic_supplies ORDER BY name COLLATE NOCASE")
+    fun clinicSupplies(): Flow<List<ClinicSupply>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveClinicSupply(item: ClinicSupply)
+
+    @Query("DELETE FROM clinic_supplies WHERE id = :itemId")
+    suspend fun deleteClinicSupply(itemId: Int)
+
+    @Query("SELECT * FROM clinic_supplies ORDER BY name COLLATE NOCASE")
+    suspend fun allClinicSuppliesList(): List<ClinicSupply>
+
     @Query("SELECT * FROM patients WHERE archived = 0 ORDER BY name COLLATE NOCASE")
     fun patients(): Flow<List<Patient>>
 
@@ -391,8 +417,8 @@ interface ClinicDao {
 }
 
 @Database(
-    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
-    version = 14,
+    entities = [ClinicSupply::class, Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
+    version = 15,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -719,6 +745,13 @@ abstract class ClinicDatabase : RoomDatabase() {
                     END
                     """.trimIndent()
                 )
+            }
+        }
+
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS clinic_supplies (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'General', quantity REAL NOT NULL DEFAULT 0, unit TEXT NOT NULL DEFAULT 'pcs', minimumQuantity REAL NOT NULL DEFAULT 1, expiryDate TEXT NOT NULL DEFAULT '', supplier TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_clinic_supplies_name ON clinic_supplies(name)")
             }
         }
 
