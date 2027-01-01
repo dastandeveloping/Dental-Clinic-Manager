@@ -48,9 +48,6 @@ Deno.serve(async (request: Request) => {
     }
     return reply(403, { error: "This account has no pending clinic registration or active clinic membership" });
   }
-    return reply(403, { error: "This account has no pending clinic registration" });
-  }
-
   const clinicName = typeof metadata.dentalclinics_clinic_name === "string"
     ? metadata.dentalclinics_clinic_name.trim() : "";
   const fullName = typeof metadata.full_name === "string"
