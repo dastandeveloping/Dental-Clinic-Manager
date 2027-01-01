@@ -613,7 +613,7 @@ internal fun ClinicAppContent(
                                     Triple("more", "More", Icons.Filled.GridView to Icons.Outlined.GridView)
                                 ).forEach { (route, label, icons) ->
                                     val selected = screen == route ||
-                                        (route == "more" && screen in setOf("team", "payments", "media", "reports", "backup", "settings", "clinicAccounts", "servicePrices"))
+                                        (route == "more" && screen in setOf("team", "payments", "media", "reports", "backup", "settings", "clinicAccounts", "servicePrices", "supplies"))
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { setScreen(route) },
@@ -873,6 +873,11 @@ internal fun ClinicAppContent(
                             onCalculator = { setScreen("calculator") },
                             onCurrencyConverter = { setScreen("currencyConverter") },
                             onClinicAccounts = { setScreen("clinicAccounts") }
+                        )
+                        "supplies" -> ClinicSuppliesPage(
+                            items = dao.clinicSupplies().collectAsState(initial = emptyList()).value,
+                            onSave = { item -> dao.saveClinicSupply(item); vm.markLocalDataChanged() },
+                            onDelete = { item -> dao.deleteClinicSupply(item.id); vm.markLocalDataChanged() }
                         )
                         "servicePrices" -> InvoiceServicePage(
                             services = invoiceServices,
@@ -1416,7 +1421,7 @@ private fun MorePage(
         ActionCard(L("Clinic Reports & Analytics"), onReports, Icons.Outlined.Analytics, Color(0xFF16A34A))
         ActionCard(L("Team & Invitations"), onTeam, Icons.Outlined.Groups, Color(0xFF2563EB))
         ActionCard(L("Payments · read only"), onPayments, Icons.Outlined.Payments, Color(0xFF0D9488))
-        ActionCard(L("Service price list"), onServicePrices, Icons.Outlined.ReceiptLong, Color(0xFF4F46E5))
+        ActionCard(L("Clinic Supplies & Inventory"), onSupplies, Icons.Outlined.Inventory2, Color(0xFF0F766E))\n        ActionCard(L("Service price list"), onServicePrices, Icons.Outlined.ReceiptLong, Color(0xFF4F46E5))
         ActionCard(L("Calculator"), onCalculator, Icons.Outlined.Calculate, Color(0xFF7C3AED))
         ActionCard(L("Currency converter"), onCurrencyConverter, Icons.Outlined.CurrencyExchange, Color(0xFFD97706))
         ActionCard(L("Patient Media Export"), onMediaExport, Icons.Outlined.PermMedia, Color(0xFF0891B2))
