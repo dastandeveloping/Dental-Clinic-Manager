@@ -115,13 +115,17 @@ internal fun ClinicTeamScreen(
     var avatarRefresh by remember { mutableIntStateOf(0) }
 
     fun loadTeam() {
-        val currentSession = ActiveCloudSession.current ?: return
-        val clinicId = currentSession.activeClinic?.id ?: return
+        val cachedSession = ActiveCloudSession.current ?: return
         loading = true
         feedback = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { ClinicTeamApi.fetchSnapshot(currentSession, clinicId) }
+                runCatching {
+                    val currentSession = SupabaseMultiRoleAuth.refreshForApi(context, cachedSession)
+                    val clinicId = currentSession.activeClinic?.id
+                        ?: throw IllegalStateException("No active clinic is selected.")
+                    ClinicTeamApi.fetchSnapshot(currentSession, clinicId)
+                }
             }
             result.onSuccess {
                 snapshot = it
@@ -465,16 +469,19 @@ internal fun ClinicTeamScreen(
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
                                     runCatching {
+                                        val freshSession = SupabaseMultiRoleAuth.refreshForApi(context, session)
+                                        val freshClinicId = freshSession.activeClinic?.id
+                                            ?: throw IllegalStateException("No active clinic is selected.")
                                         when (inviteTab) {
                                             0 -> Pair(
-                                                ClinicTeamApi.createInviteLink(session = session, clinicId = activeClinic.id),
+                                                ClinicTeamApi.createInviteLink(session = freshSession, clinicId = freshClinicId),
                                                 null as DirectDentistCredentials?
                                             )
                                             1 -> Pair(
                                                 null as InviteLinkResult?,
                                                 ClinicTeamApi.addDentistDirect(
-                                                    session = session,
-                                                    clinicId = activeClinic.id,
+                                                    session = freshSession,
+                                                    clinicId = freshClinicId,
                                                     fullName = inviteName,
                                                     phone = invitePhone,
                                                     email = inviteEmail,
@@ -483,9 +490,9 @@ internal fun ClinicTeamScreen(
                                             )
                                             else -> {
                                                 ClinicTeamApi.sendDirectInvite(
-                                                    session = session,
-                                                    clinicId = activeClinic.id,
-                                                    role = if (session.isOwner) inviteRole else "DENTIST",
+                                                    session = freshSession,
+                                                    clinicId = freshClinicId,
+                                                    role = if (freshSession.isOwner) inviteRole else "DENTIST",
                                                     fullName = inviteName,
                                                     email = inviteEmail,
                                                     phone = invitePhone,
