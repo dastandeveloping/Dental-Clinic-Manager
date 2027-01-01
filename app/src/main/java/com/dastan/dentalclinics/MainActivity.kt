@@ -1865,7 +1865,7 @@ private fun PatientPage(
     val categories = listOf("General Dentistry", "Orthodontics", "Implants", "Endodontics", "Restorative", "Crowns & Bridges", "Periodontal", "Pediatric", "Cosmetic")
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
-    var sortMode by remember { mutableStateOf("code_asc") }
+    var sortMode by remember { mutableStateOf("code_desc") }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var showArchived by remember { mutableStateOf(false) }
     val sourceList = if (showArchived) archivedPatients else patients
