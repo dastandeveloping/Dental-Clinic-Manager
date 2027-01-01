@@ -2665,7 +2665,7 @@ private fun AppointmentPage(
                             items(previewAppointments, key = { it.id }) { appointment ->
                                 AppointmentCard(
                                     appointment, patients.firstOrNull { it.code == appointment.patientCode }, s, onComplete, onToggleSeen, onToggleReminderPaid,
-                                    onDelete, { code ->
+                                    onDelete, onEdit, { code ->
                                         expandedDate = null
                                         onOpenPatient(code)
                                     }, { item ->
