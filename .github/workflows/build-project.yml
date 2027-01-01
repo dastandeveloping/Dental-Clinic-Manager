@@ -7,6 +7,7 @@ on:
       - main
       - dental-clinics-online-offline
       - ai-studio-12.78mb-baseline-development
+      - patients-default-code-descending
 
 permissions:
   contents: read
