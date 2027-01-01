@@ -156,6 +156,31 @@ data class PatientAttachment(
     @ColumnInfo(defaultValue = "''") val capturedDate: String = ""
 )
 
+
+@Entity(tableName = "implant_cases", indices = [Index(value = ["patientCode"])])
+data class ImplantCase(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val patientCode: String,
+    val implantSystem: String = "",
+    val implantModel: String = "",
+    val toothSite: String = "",
+    val diameterMm: String = "",
+    val lengthMm: String = "",
+    val placementDate: String = "",
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "implant_stages", indices = [Index(value = ["implantCaseId"])])
+data class ImplantStage(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val implantCaseId: Int,
+    val stage: String,
+    val stageDate: String,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
 @Entity(tableName = "odontogram_entries")
 data class OdontogramEntry(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -168,6 +193,27 @@ data class OdontogramEntry(
 
 @Dao
 interface ClinicDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addImplantCase(item: ImplantCase): Long
+
+    @androidx.room.Update
+    suspend fun updateImplantCase(item: ImplantCase)
+
+    @Query("SELECT * FROM implant_cases WHERE patientCode = :patientCode ORDER BY updatedAt DESC")
+    fun implantCases(patientCode: String): Flow<List<ImplantCase>>
+
+    @Query("SELECT * FROM implant_cases ORDER BY updatedAt DESC")
+    fun allImplantCases(): Flow<List<ImplantCase>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addImplantStage(item: ImplantStage)
+
+    @Query("SELECT * FROM implant_stages WHERE implantCaseId = :caseId ORDER BY stageDate, id")
+    fun implantStages(caseId: Int): Flow<List<ImplantStage>>
+
+    @Query("DELETE FROM implant_cases WHERE id = :caseId")
+    suspend fun deleteImplantCase(caseId: Int)
+
     @Query("SELECT code FROM patients")
     suspend fun allPatientCodes(): List<String>
 
@@ -388,8 +434,8 @@ interface ClinicDao {
 }
 
 @Database(
-    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class],
-    version = 14,
+    entities = [Patient::class, Appointment::class, Payment::class, Invoice::class, InvoiceService::class, InvoiceLineItem::class, InvoiceCurrencyDiscount::class, Treatment::class, PatientAttachment::class, OdontogramEntry::class, DailyExchangeRate::class, ExchangeRateChange::class, ImplantCase::class, ImplantStage::class],
+    version = 15,
     exportSchema = false
 )
 abstract class ClinicDatabase : RoomDatabase() {
@@ -719,6 +765,15 @@ abstract class ClinicDatabase : RoomDatabase() {
             }
         }
 
+
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS implant_cases (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, patientCode TEXT NOT NULL, implantSystem TEXT NOT NULL DEFAULT '', implantModel TEXT NOT NULL DEFAULT '', toothSite TEXT NOT NULL DEFAULT '', diameterMm TEXT NOT NULL DEFAULT '', lengthMm TEXT NOT NULL DEFAULT '', placementDate TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_implant_cases_patientCode ON implant_cases(patientCode)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS implant_stages (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, implantCaseId INTEGER NOT NULL, stage TEXT NOT NULL, stageDate TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_implant_stages_implantCaseId ON implant_stages(implantCaseId)")
+            }
+        }
         private val INSTANCES: MutableMap<String, ClinicDatabase> = mutableMapOf()
         private const val LEGACY_DB_NAME = "dental_clinics.db"
         private const val DB_PREFS_NAME = "clinic_database_registry"
@@ -777,7 +832,7 @@ abstract class ClinicDatabase : RoomDatabase() {
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                         MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
                         MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14, MIGRATION_14_15
                     ).addCallback(object : RoomDatabase.Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
