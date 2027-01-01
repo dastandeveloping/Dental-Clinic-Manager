@@ -19,7 +19,7 @@ Deno.serve(async (req: Request) => {
   if (!/^[A-Za-z0-9_-]{40,50}$/.test(token) || !name || name.length > 160 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       password.length < 6 || password.length > 128 || phone.length > 40 ||
-      specialty.length > 120 || deviceId.length > 128 || deviceLabel.length > 120) {
+      specialty.length > 120 || !/^[a-f0-9]{64}$/.test(deviceId) || deviceLabel.length > 120) {
     return reply(400, { error: "Enter a valid invitation, name, email, and password" });
   }
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -43,7 +43,7 @@ Deno.serve(async (req: Request) => {
   }
   return reply(200, {
     accepted: true, status: "PENDING", request_id: redeem.request_id,
-    email_confirmation_required: !signup.session, device_bound: false, multi_device_allowed: true,
-    message: "Invitation accepted. Sign in with this account on any of your devices; the clinic Manager must approve the membership request.",
+    email_confirmation_required: !signup.session, device_bound: true, multi_device_allowed: false,
+    message: "Invitation accepted and bound to this device. Sign in on this same device; the clinic Manager must approve the membership request.",
   });
 });
