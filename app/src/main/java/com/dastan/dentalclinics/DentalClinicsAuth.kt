@@ -183,7 +183,7 @@ internal fun upsertClinicInActiveSession(context: Context, clinic: AuthorizedCli
     EncryptedSessionStore(context).save(updated)
 }
 
-private class EncryptedSessionStore(context: Context) {
+internal class EncryptedSessionStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("supabase_session", Context.MODE_PRIVATE)
     private val alias = "dentalclinics_supabase_session_key"
 
