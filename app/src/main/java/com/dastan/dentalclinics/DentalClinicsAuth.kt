@@ -303,7 +303,7 @@ private class EncryptedSessionStore(context: Context) {
     }
 }
 
-private object SupabaseMultiRoleAuth {
+internal object SupabaseMultiRoleAuth {
     fun request(
         path: String,
         method: String,
@@ -507,6 +507,20 @@ private object SupabaseMultiRoleAuth {
             activeClinicId = activeId,
             clinics = clinics
         )
+    }
+
+    fun refreshForApi(context: Context, current: SupabaseSession): SupabaseSession {
+        if (current.expiresAtSeconds > System.currentTimeMillis() / 1000L + 120L) return current
+        val body = JSONObject().put("refresh_token", current.refreshToken)
+        val refreshed = parseTokenResponse(
+            JSONObject(request("/auth/v1/token?grant_type=refresh_token", "POST", body = body)),
+            fallbackUserId = current.userId,
+            fallbackEmail = current.email
+        ).copy(activeClinicId = current.activeClinicId)
+        val verified = loadAuthorizedAccess(context, refreshed).copy(activeClinicId = current.activeClinicId)
+        EncryptedSessionStore(context).save(verified)
+        ActiveCloudSession.current = verified
+        return verified
     }
 
     fun signIn(context: Context, email: String, password: String): SupabaseSession {
