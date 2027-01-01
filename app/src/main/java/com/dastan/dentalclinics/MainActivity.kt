@@ -869,7 +869,15 @@ internal fun ClinicAppContent(
                             onServicePrices = { setScreen("servicePrices") },
                             onCalculator = { setScreen("calculator") },
                             onCurrencyConverter = { setScreen("currencyConverter") },
-                            onClinicAccounts = { setScreen("clinicAccounts") }
+                            onClinicAccounts = { setScreen("clinicAccounts") },
+                            onImplants = { setScreen("implants") }
+                        )
+                        "implants" -> DentalImplantsPage(
+                            patients = patients.filter { p -> p.specialty.split(",").any { it.trim().equals("Implants", true) } },
+                            dao = dao,
+                            attachments = patientAttachments,
+                            onBack = { setScreen("more") },
+                            onChanged = { vm.markLocalDataChanged() }
                         )
                         "servicePrices" -> InvoiceServicePage(
                             services = invoiceServices,
@@ -1252,7 +1260,8 @@ private fun MorePage(
     onServicePrices: () -> Unit,
     onCalculator: () -> Unit,
     onCurrencyConverter: () -> Unit,
-    onClinicAccounts: () -> Unit
+    onClinicAccounts: () -> Unit,
+    onImplants: () -> Unit
 ) {
     val syncBusy = syncUi.status is SyncStatus.Syncing
     val lastSyncAt = syncUi.lastSyncAt
@@ -1395,6 +1404,7 @@ private fun MorePage(
         }
 
         Spacer(Modifier.height(2.dp))
+        ActionCard(L("Dental Implants"), onImplants, Icons.Outlined.MedicalServices, Color(0xFF0D9488))
         ActionCard(L("Backup & Restore (Google Drive)"), onBackup, Icons.Outlined.Backup, ClinicTeal)
         ActionCard(L("Clinic Reports & Analytics"), onReports, Icons.Outlined.Analytics, Color(0xFF16A34A))
         ActionCard(L("Team & Invitations"), onTeam, Icons.Outlined.Groups, Color(0xFF2563EB))
