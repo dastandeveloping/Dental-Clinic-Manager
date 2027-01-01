@@ -539,19 +539,38 @@ internal object ClinicProvisioningApi {
         val cleanClinic = clinicName.trim()
         require(cleanClinic.isNotBlank()) { "Clinic name is required." }
 
-        val clinicBody = JSONObject().put("name", cleanClinic)
-        val createdRaw = execute(
-            path = "/rest/v1/clinics",
-            method = "POST",
-            accessToken = session.accessToken,
-            body = clinicBody,
-            prefer = "return=representation"
-        )
-        val createdArr = JSONArray(createdRaw)
-        val createdObj = createdArr.optJSONObject(0)
-            ?: throw IllegalStateException("Clinic creation did not return a clinic record.")
-        val clinicId = createdObj.optString("id")
-        if (clinicId.isBlank()) throw IllegalStateException("Clinic ID was missing from server response.")
+        val clinicId = if (category == ClinicCategory.OWNER_OWNED) {
+            // Platform-owner clinics must be created through the owner-only RPC.
+            // Direct INSERT is intentionally denied by clinics table privileges/RLS.
+            val rpcBody = JSONObject()
+                .put("p_name", cleanClinic)
+                .put("p_manager_user_id", session.userId)
+                .put("p_full_name", managerName.trim().ifBlank { cleanClinic })
+                .put("p_email", managerEmail.trim().lowercase(Locale.US))
+                .put("p_phone", managerPhone.trim())
+                .put("p_specialty", managerSpecialty.trim())
+            val rpcResult = execute(
+                path = "/rest/v1/rpc/create_clinic_for_owner",
+                method = "POST",
+                accessToken = session.accessToken,
+                body = rpcBody
+            )
+            rpcResult.trim().trim('"').takeIf { it.isNotBlank() && it != "null" }
+                ?: throw IllegalStateException("Owner clinic creation did not return a clinic ID.")
+        } else {
+            val clinicBody = JSONObject().put("name", cleanClinic)
+            val createdRaw = execute(
+                path = "/rest/v1/clinics",
+                method = "POST",
+                accessToken = session.accessToken,
+                body = clinicBody,
+                prefer = "return=representation"
+            )
+            val createdObj = JSONArray(createdRaw).optJSONObject(0)
+                ?: throw IllegalStateException("Clinic creation did not return a clinic record.")
+            createdObj.optString("id").takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Clinic ID was missing from server response.")
+        }
 
         val meta = if (category == ClinicCategory.OWNER_OWNED) {
             buildOwnerOwnedClinicMetadata(clinicId = clinicId)
